@@ -1079,38 +1079,47 @@ function updateProjectTab(project) {
   close.setAttribute('aria-label', `关闭 ${title}`);
 }
 
+function createProjectTabControls(project) {
+  const item = document.createElement('div');
+  item.className = 'project-tab';
+  const select = document.createElement('button');
+  select.className = 'project-tab-select';
+  select.addEventListener('click', () => {
+    if (!projectBusy) activateProject(project);
+  });
+  const label = document.createElement('span');
+  label.className = 'project-tab-name';
+  const dot = document.createElement('span');
+  dot.className = 'dirty-dot';
+  dot.title = '有未保存的修改';
+  select.append(icon('file-box'), label, dot);
+  const close = document.createElement('button');
+  close.className = 'icon-button small project-tab-close';
+  close.title = '关闭项目';
+  close.append(icon('x'));
+  close.addEventListener('click', () => closeProjectTab(project).catch(handleError));
+  item.append(select, close);
+  return { item, select, label, dot, close };
+}
+
 function renderProjectTabs() {
   const tabs = byId('project-tabs');
   const items = projectTabs.map(project => {
-    const item = document.createElement('div');
-    item.className = 'project-tab';
-    const select = document.createElement('button');
-    select.className = 'project-tab-select';
-    if (project === activeProject) select.setAttribute('aria-current', 'page');
-    select.addEventListener('click', () => {
-      if (projectBusy || project === activeProject) return;
-      activateProject(project);
-      project.controls.select.focus({ preventScroll: true });
-    });
-    const label = document.createElement('span');
-    label.className = 'project-tab-name';
-    const dot = document.createElement('span');
-    dot.className = 'dirty-dot';
-    dot.title = '有未保存的修改';
-    if (project === activeProject) { label.id = 'project-name'; dot.id = 'project-dirty'; }
-    select.append(icon('file-box'), label, dot);
-    const close = document.createElement('button');
-    close.className = 'icon-button small project-tab-close';
-    close.title = '关闭项目';
-    close.append(icon('x'));
-    close.addEventListener('click', () => closeProjectTab(project).catch(handleError));
-    item.append(select, close);
-    project.controls = { select, label, dot, close };
+    const { item, select, label, dot } = project.controls ??= createProjectTabControls(project);
+    if (project === activeProject) {
+      select.setAttribute('aria-current', 'page');
+      label.id = 'project-name';
+      dot.id = 'project-dirty';
+    } else {
+      select.removeAttribute('aria-current');
+      label.removeAttribute('id');
+      dot.removeAttribute('id');
+    }
     updateProjectTab(project);
     return item;
   });
-  tabs.replaceChildren(...items);
-  activeProject.controls.select.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (tabs.children.length !== items.length || items.some((item, i) => item !== tabs.children[i])) tabs.replaceChildren(...items);
+  activeProject.controls.item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function observeScene() {
@@ -1127,26 +1136,19 @@ function activateProject(project) {
   stopPlayback();
   activeProject.recording = recording;
   activeProject.lastRecording = lastRecording;
-  activeProject.view = viewport && { camera: viewport.cameraInfo(), layer: viewport.layer, focusPreset };
   activeProject = project;
   build = project.scene;
   recording = project.recording ?? null;
   lastRecording = project.lastRecording ?? null;
   viewport?.setBuild(build);
+  viewport?.frame();
   observeScene();
   brushPopover.hidePopover();
   byId('project-dialog').close();
   setSaveMenu(false);
   firstCorner = null;
-  if (tool === 'paste') toggleTool('select');
-  const layer = project.view?.layer ?? 0;
-  viewport?.setLayer(layer);
-  byId('work-layer').value = layer;
-  if (project.view) {
-    viewport?.restoreCamera(project.view.camera);
-    focusPreset = project.view.focusPreset;
-    updateProjectionButtons();
-  } else frame(viewport?.projection === 'orthographic' ? 'isometric' : DEFAULT_CAMERA_PRESET);
+  selectionBounds = undefined;
+  inspectedBlock = undefined;
   renderProjectTabs();
   updateScene();
   updateReplayControls();

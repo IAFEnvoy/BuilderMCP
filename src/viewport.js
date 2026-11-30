@@ -209,6 +209,7 @@ export class Viewport {
     this.unsubscribeBuild?.();
     this.build = build;
     this.unsubscribeBuild = build.onChange(change => this.sceneChanged(change));
+    this.pointerStart = null;
     this.hoverOutline.visible = false;
     this.rebuild();
   }
@@ -610,7 +611,9 @@ export class Viewport {
   }
 
   frame(preset, projection = preset === 'isometric' ? 'orthographic' : this.projection) {
-    const eye = presetDirection(preset);
+    const eye = preset === undefined
+      ? this.camera.position.clone().sub(this.controls.target).normalize()
+      : presetDirection(preset);
     this.setProjection(projection);
     const bounds = this.build.bounds ?? { min: [-3, -1, -3], max: [3, 2, 3], size: [7, 4, 7] };
     const target = new THREE.Vector3(...bounds.min.map((n, i) => n + bounds.size[i] / 2));
@@ -667,16 +670,6 @@ export class Viewport {
       position: this.camera.position.toArray(), target: this.controls.target.toArray(), projection: this.projection,
       ...(this.camera.isOrthographicCamera ? { height: 2 / this.camera.zoom } : { fov: this.camera.fov }),
     };
-  }
-
-  restoreCamera({ position, target, projection, height }) {
-    this.setProjection(projection);
-    if (this.camera.isOrthographicCamera) this.camera.zoom = 2 / height;
-    this.camera.position.fromArray(position);
-    this.controls.target.fromArray(target);
-    this.camera.updateProjectionMatrix();
-    this.controls.update();
-    this.invalidate();
   }
 
   blockPreviewCamera(followCamera) {

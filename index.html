@@ -9,23 +9,23 @@
     <script type="module" src="/src/main.js"></script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="project-strip">
-        <nav class="project-tabs" id="project-tabs" aria-label="打开的项目"></nav>
+    <header class="editor-header">
+      <nav class="project-tabs" id="project-tabs" aria-label="打开的项目"></nav>
+      <div class="topbar">
         <button class="icon-button small" id="project-settings" title="当前项目设置" aria-label="当前项目设置"><i data-icon="settings-2"></i></button>
-      </div>
-      <div class="topbar-actions">
-        <button class="button quiet" id="project-new" title="新建 (Ctrl+N)" aria-keyshortcuts="Control+n"><i data-icon="file-plus"></i><span>新建</span></button>
-        <button class="button quiet" id="project-open" title="打开结构文件 (Ctrl+O)" aria-keyshortcuts="Control+o"><i data-icon="folder-open"></i><span>打开</span></button>
-        <button class="button quiet" id="project-save" title="保存 (Ctrl+S)" aria-keyshortcuts="Control+s"><i data-icon="save"></i><span>保存</span></button>
-        <div class="toolbar-divider"></div>
-        <button class="connection" id="mcp-status" title="MCP 连接设置"><span class="connection-dot"></span><span>MCP</span></button>
-        <div class="dropdown">
-          <button class="button primary" id="save-menu-button" aria-expanded="false" aria-controls="save-menu" title="另存为 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+s"><i data-icon="download"></i><span>另存为</span><i data-icon="chevron-down" class="chevron"></i></button>
-          <div class="menu" id="save-menu" hidden>
-            <button data-format="nbt"><i data-icon="file-box"></i><span>Java 版结构 <small>.nbt</small></span></button>
-            <button data-format="litematic"><i data-icon="layers"></i><span>投影文件 <small>.litematic</small></span></button>
-            <button data-format="mcstructure" data-desktop-format hidden disabled><i data-icon="box"></i><span>基岩版结构 <small>.mcstructure</small></span></button>
+        <div class="topbar-actions">
+          <button class="button quiet" id="project-new" title="新建 (Ctrl+N)" aria-keyshortcuts="Control+n"><i data-icon="file-plus"></i><span>新建</span></button>
+          <button class="button quiet" id="project-open" title="打开结构文件 (Ctrl+O)" aria-keyshortcuts="Control+o"><i data-icon="folder-open"></i><span>打开</span></button>
+          <button class="button quiet" id="project-save" title="保存 (Ctrl+S)" aria-keyshortcuts="Control+s"><i data-icon="save"></i><span>保存</span></button>
+          <div class="toolbar-divider"></div>
+          <button class="connection" id="mcp-status" title="MCP 连接设置"><span class="connection-dot"></span><span>MCP</span></button>
+          <div class="dropdown">
+            <button class="button primary" id="save-menu-button" aria-expanded="false" aria-controls="save-menu" title="另存为 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+s"><i data-icon="download"></i><span>另存为</span><i data-icon="chevron-down" class="chevron"></i></button>
+            <div class="menu" id="save-menu" hidden>
+              <button data-format="nbt"><i data-icon="file-box"></i><span>Java 版结构 <small>.nbt</small></span></button>
+              <button data-format="litematic"><i data-icon="layers"></i><span>投影文件 <small>.litematic</small></span></button>
+              <button data-format="mcstructure" data-desktop-format hidden disabled><i data-icon="box"></i><span>基岩版结构 <small>.mcstructure</small></span></button>
+            </div>
           </div>
         </div>
       </div>

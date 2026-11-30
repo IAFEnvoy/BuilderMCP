@@ -23,7 +23,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-body { display: grid; grid-template-rows: 57px minmax(0, 1fr) 32px; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr) 32px; }
 button, input, select { font: inherit; }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; color: inherit; border: 1px solid transparent; background: none; padding: 0; white-space: nowrap; }
 button:disabled { cursor: default; opacity: 0.38; }
@@ -49,23 +49,32 @@ kbd {
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-thumb { background: #414957; border: 1px solid var(--panel); border-radius: 6px; }
 
+.editor-header { z-index: 3; min-width: 0; }
 .topbar {
-  z-index: 3;
   display: flex;
   align-items: center;
+  min-height: 46px;
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
   background: var(--base);
 }
-.project-strip { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.project-strip > button { flex: none; }
-.project-tabs { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: thin; padding: 3px; }
+.project-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--line);
+  background: #161a20;
+}
 .project-tab {
   display: flex;
   flex: none;
   align-items: center;
   max-width: 230px;
-  height: 34px;
+  height: 32px;
   padding-right: 2px;
   border: 1px solid var(--line);
   border-radius: 6px;
