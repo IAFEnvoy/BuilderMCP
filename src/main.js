@@ -14,6 +14,7 @@ import {
   packsOnDisk, readBrowserStructureFile, readStructureFile, safeFilename, saveFile, saveReplayFile, saveStructureAs, saveStructureFile, structureFileInfo, STRUCTURE_FORMATS,
 } from './desktop.js';
 import { editorMcp } from './editor-mcp.js';
+import { bindHeaderMenus } from './header-menus.js';
 import { mcpResourcePackSource } from './desktop.js';
 import { DEFAULT_LOCALE, ENGLISH_LOCALE, LOCALE_KEY, localeName, normalizeLocale } from './locales.js';
 import { dataVersionFor, minecraftVersionFor, MINECRAFT_RELEASES } from './minecraft-versions.js';
@@ -23,6 +24,7 @@ import { BuildScene, boundsOf, cellKey, emptyProject, MAX_COORDINATE, samePoint 
 import { DEFAULT_CAMERA_PRESET, drawCompass, Viewport } from './viewport.js';
 
 const byId = id => document.getElementById(id);
+const headerMenus = bindHeaderMenus(byId('topbar'));
 const palette = byId('palette');
 const paletteScroll = byId('palette-scroll');
 const paletteSearch = byId('palette-search');
@@ -650,6 +652,7 @@ function updateScene(change = {}) {
   }
   byId('selection-count').textContent = build.selection.size.toLocaleString();
   byId('copy-selection').disabled = !build.selection.size;
+  byId('delete-selection').disabled = !build.selection.size;
   byId('selection-empty').hidden = Boolean(build.selection.size);
   byId('transform').hidden = !build.selection.size;
   const selected = build.selected;
@@ -661,11 +664,13 @@ function updateScene(change = {}) {
     sizeFields.forEach((input, index) => { input.value = bounds.size[index]; });
   }
   selectionBounds = bounds;
+  headerMenus.refresh();
 }
 
 function updateProjectionButtons() {
   const projection = viewport?.projection;
   for (const button of projectionButtons) button.setAttribute('aria-pressed', String(button.dataset.projection === projection));
+  headerMenus.refresh();
 }
 
 function frame(preset, projection) {
@@ -708,6 +713,7 @@ function hover(hit) {
 function copySelection() {
   const copied = build.copySelection();
   byId('paste-selection').disabled = !viewport;
+  headerMenus.refresh();
   viewport?.invalidate();
   toast(`已复制 ${copied.count.toLocaleString()} 个方块`);
   return copied;
@@ -808,6 +814,7 @@ function updateReplayControls() {
     button.replaceChildren(icon(active ? 'square' : idleIcon));
   }
   updateReplayProgress();
+  headerMenus.refresh();
 }
 
 function startRecording() {
@@ -995,7 +1002,7 @@ async function projectAction(action) {
 }
 
 function chooseUnsavedAction(operation, project) {
-  setSaveMenu(false);
+  headerMenus.close();
   byId('unsaved-message').textContent = `在${operation}前保存「${project.scene.name}」的修改？`;
   byId('unsaved-format-field').hidden = Boolean(project.file?.format);
   byId('unsaved-format').value = 'litematic';
@@ -1145,7 +1152,7 @@ function activateProject(project) {
   observeScene();
   brushPopover.hidePopover();
   byId('project-dialog').close();
-  setSaveMenu(false);
+  headerMenus.close();
   firstCorner = null;
   selectionBounds = undefined;
   inspectedBlock = undefined;
@@ -1267,10 +1274,10 @@ async function writeProject(project, write) {
 async function saveCurrentProject(asFormat, project = activeProject) {
   const format = asFormat ?? project.file?.format;
   if (!format) {
-    setSaveMenu(true);
+    headerMenus.open(byId('export-menu-button'));
     return null;
   }
-  setSaveMenu(false);
+  headerMenus.close();
   const path = asFormat ? null : project.file.path;
   return writeProject(project, snapshot => path
     ? saveStructureFile(snapshot, path, format, true)
@@ -1734,13 +1741,6 @@ async function registerFileDrop() {
   });
 }
 
-function setSaveMenu(show) {
-  const menu = byId('save-menu');
-  menu.hidden = !show;
-  byId('save-menu-button').setAttribute('aria-expanded', String(show));
-  if (show) menu.querySelector('button').focus();
-}
-
 byId('tools').addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
   if (button) toggleTool(button.dataset.tool);
@@ -1842,14 +1842,14 @@ byId('project-form').addEventListener('submit', event => {
 onClick('project-new', () => projectAction(() => newProject()));
 onClick('project-open', () => openEditorProjects(chooseStructureFiles));
 onClick('project-save', () => saveProject());
+onClick('project-close', () => closeProjectTab(activeProject));
 onClick('project-settings', projectSettings);
 onClick('scene-settings', projectSettings);
-onClick('save-menu-button', () => setSaveMenu(byId('save-menu').hidden));
-for (const button of byId('save-menu').querySelectorAll('button')) button.addEventListener('click', () => {
+onClick('search-blocks', () => paletteSearch.focus());
+for (const button of byId('export-menu').querySelectorAll('[data-format]')) button.addEventListener('click', () => {
   saveProject(button.dataset.format).catch(handleError);
 });
 document.addEventListener('click', event => {
-  if (!event.target.closest('.dropdown, #project-save')) setSaveMenu(false);
   if (brushPopoverTile && !brushPopover.contains(event.target) && !brushPopoverTile.contains(event.target)) {
     brushPopover.hidePopover();
   }
@@ -1958,7 +1958,10 @@ onClick('copy-mcp', async () => {
   byId('mcp-dialog-status').textContent = '已复制连接地址。';
 });
 
-const fileShortcuts = { n: 'project-new', o: 'project-open', s: 'project-save', 'shift+s': 'save-menu-button' };
+const menuShortcuts = {
+  n: 'project-new', o: 'project-open', s: 'project-save', w: 'project-close', ',': 'project-settings',
+  'shift+e': 'export-menu-button', 'shift+s': 'export-menu-button', 'shift+m': 'mcp-status', 'shift+p': 'pack-manager',
+};
 const clipboardShortcuts = { c: 'copy-selection', v: 'paste-selection' };
 
 document.addEventListener('keydown', event => {
@@ -1967,9 +1970,13 @@ document.addEventListener('keydown', event => {
   const key = event.key.toLowerCase();
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
     const chord = event.shiftKey ? 'shift+' + key : key;
-    if (Object.hasOwn(fileShortcuts, chord)) {
+    if (Object.hasOwn(menuShortcuts, chord)) {
+      const command = menuShortcuts[chord];
       event.preventDefault();
-      if (!event.repeat) byId(fileShortcuts[chord]).click();
+      if (!event.repeat) {
+        if (command !== 'export-menu-button') headerMenus.close(true);
+        byId(command).click();
+      }
       return;
     }
     if (replayViewLocked()) return;
@@ -1977,30 +1984,38 @@ document.addEventListener('keydown', event => {
       const button = byId(clipboardShortcuts[chord]);
       if (button.disabled || (chord === 'c' && window.getSelection()?.isCollapsed === false)) return;
       event.preventDefault();
+      headerMenus.close(true);
       if (!event.repeat) button.click();
     } else if ((!editing || event.target.matches?.('#selection-state-fields select')) && ['z', 'shift+z', 'y'].includes(chord)) {
       event.preventDefault();
+      headerMenus.close(true);
       applyHistory(chord === 'z' ? 'undo' : 'redo');
     } else if (!editing && chord === 'a') {
       event.preventDefault();
-      toggleTool('select');
-      build.select(build.blocks.keys());
+      headerMenus.close(true);
+      byId('select-all').click();
     }
     return;
   }
+  if (key === 'f1' && !event.altKey) {
+    event.preventDefault();
+    headerMenus.close(true);
+    if (!event.repeat) byId('help').click();
+    return;
+  }
   if (key === 'escape' && !event.altKey && !event.repeat) {
-    if (replayViewLocked()) {
+    if (headerMenus.close(true)) {
+      event.preventDefault();
+    } else if (replayViewLocked()) {
       event.preventDefault();
       togglePlayback();
     } else if (brushPopover.matches(':popover-open')) {
       event.preventDefault();
       brushPopover.hidePopover();
     } else if (tool === 'paste') {
-      setSaveMenu(false);
       toggleTool('select');
     } else if (!editing) {
       firstCorner = null;
-      setSaveMenu(false);
       build.select([]);
       status(tools[tool]);
     }
@@ -2008,10 +2023,11 @@ document.addEventListener('keydown', event => {
   }
   if (replayViewLocked() || editing || event.altKey) return;
   const shortcut = { v: 'select', p: 'place', r: 'replace', e: 'erase', b: 'box', g: 'fill', i: 'pick' };
+  if (Object.hasOwn(shortcut, key) || ['f', 'delete', '/'].includes(key)) headerMenus.close(true);
   if (shortcut[key]) toggleTool(shortcut[key]);
   if (key === 'f') frame();
   if (key === 'delete') build.removeSelection();
-  if (key === '/') { event.preventDefault(); paletteSearch.focus(); }
+  if (key === '/') { event.preventDefault(); byId('search-blocks').click(); }
 });
 
 let compassOrientation;

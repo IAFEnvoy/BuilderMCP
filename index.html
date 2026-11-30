@@ -10,25 +10,70 @@
   </head>
   <body>
     <header class="editor-header">
-      <nav class="project-tabs" id="project-tabs" aria-label="打开的项目"></nav>
-      <div class="topbar">
-        <button class="icon-button small" id="project-settings" title="当前项目设置" aria-label="当前项目设置"><i data-icon="settings-2"></i></button>
-        <div class="topbar-actions">
-          <button class="button quiet" id="project-new" title="新建 (Ctrl+N)" aria-keyshortcuts="Control+n"><i data-icon="file-plus"></i><span>新建</span></button>
-          <button class="button quiet" id="project-open" title="打开结构文件 (Ctrl+O)" aria-keyshortcuts="Control+o"><i data-icon="folder-open"></i><span>打开</span></button>
-          <button class="button quiet" id="project-save" title="保存 (Ctrl+S)" aria-keyshortcuts="Control+s"><i data-icon="save"></i><span>保存</span></button>
-          <div class="toolbar-divider"></div>
-          <button class="connection" id="mcp-status" title="MCP 连接设置"><span class="connection-dot"></span><span>MCP</span></button>
+      <div class="topbar" id="topbar">
+        <nav class="main-menus" aria-label="主菜单">
           <div class="dropdown">
-            <button class="button primary" id="save-menu-button" aria-expanded="false" aria-controls="save-menu" title="另存为 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+s"><i data-icon="download"></i><span>另存为</span><i data-icon="chevron-down" class="chevron"></i></button>
-            <div class="menu" id="save-menu" hidden>
-              <button data-format="nbt"><i data-icon="file-box"></i><span>Java 版结构 <small>.nbt</small></span></button>
-              <button data-format="litematic"><i data-icon="layers"></i><span>投影文件 <small>.litematic</small></span></button>
-              <button data-format="mcstructure" data-desktop-format hidden disabled><i data-icon="box"></i><span>基岩版结构 <small>.mcstructure</small></span></button>
+            <button class="button quiet menu-trigger" id="file-menu-button" aria-haspopup="menu" aria-controls="file-menu" aria-expanded="false">文件<i data-icon="chevron-down" class="chevron"></i></button>
+            <div class="menu" id="file-menu" role="menu" aria-labelledby="file-menu-button" hidden>
+              <button id="project-new" aria-keyshortcuts="Control+N Meta+N"><i data-icon="file-plus"></i><span>新建项目</span><kbd>Ctrl+N</kbd></button>
+              <button id="project-open" aria-keyshortcuts="Control+O Meta+O"><i data-icon="folder-open"></i><span>打开文件…</span><kbd>Ctrl+O</kbd></button>
+              <button id="project-save" aria-keyshortcuts="Control+S Meta+S"><i data-icon="save"></i><span>保存</span><kbd>Ctrl+S</kbd></button>
+              <hr role="separator" />
+              <button id="project-settings" aria-keyshortcuts="Control+, Meta+,"><i data-icon="settings-2"></i><span>项目设置…</span><kbd>Ctrl+,</kbd></button>
+              <button id="project-close" aria-keyshortcuts="Control+W Meta+W"><i data-icon="x"></i><span>关闭当前标签页</span><kbd>Ctrl+W</kbd></button>
             </div>
+          </div>
+          <div class="dropdown">
+            <button class="button quiet menu-trigger" id="edit-menu-button" aria-haspopup="menu" aria-controls="edit-menu" aria-expanded="false">编辑<i data-icon="chevron-down" class="chevron"></i></button>
+            <div class="menu" id="edit-menu" role="menu" aria-labelledby="edit-menu-button" hidden>
+              <button data-command="undo" aria-keyshortcuts="Control+Z Meta+Z"><i data-icon="undo-2"></i><span>撤销</span><kbd>Ctrl+Z</kbd></button>
+              <button data-command="redo" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"><i data-icon="redo-2"></i><span>重做</span><kbd>Ctrl+Y</kbd></button>
+              <hr role="separator" />
+              <button data-command="copy-selection" aria-keyshortcuts="Control+C Meta+C"><i data-icon="copy"></i><span>复制选区</span><kbd>Ctrl+C</kbd></button>
+              <button data-command="paste-selection" aria-keyshortcuts="Control+V Meta+V"><i data-icon="clipboard-paste"></i><span>粘贴选区</span><kbd>Ctrl+V</kbd></button>
+              <hr role="separator" />
+              <button data-command="select-all" aria-keyshortcuts="Control+A Meta+A"><i data-icon="box-select"></i><span>全选</span><kbd>Ctrl+A</kbd></button>
+              <button data-command="delete-selection" aria-keyshortcuts="Delete"><i data-icon="trash-2"></i><span>删除选区</span><kbd>Del</kbd></button>
+            </div>
+          </div>
+          <div class="dropdown">
+            <button class="button quiet menu-trigger" id="view-menu-button" aria-haspopup="menu" aria-controls="view-menu" aria-expanded="false">视图<i data-icon="chevron-down" class="chevron"></i></button>
+            <div class="menu" id="view-menu" role="menu" aria-labelledby="view-menu-button" hidden>
+              <button id="search-blocks" aria-keyshortcuts="/"><i data-icon="search"></i><span>搜索方块</span><kbd>/</kbd></button>
+              <button data-command="grid-toggle" role="menuitemcheckbox" aria-checked="true"><i data-icon="grid-3x3"></i><span>显示网格</span></button>
+              <button data-command="frame" aria-keyshortcuts="F"><i data-icon="scan"></i><span>聚焦建筑</span><kbd>F</kbd></button>
+              <hr role="separator" />
+              <button data-command="view-angled"><i data-icon="box"></i><span>斜视角</span></button>
+              <button data-command="view-isometric"><i data-icon="box"></i><span>等轴视角</span></button>
+              <button data-command="projection-perspective" role="menuitemradio" aria-checked="true"><i data-icon="box"></i><span>透视投影</span></button>
+              <button data-command="projection-orthographic" role="menuitemradio" aria-checked="false"><i data-icon="square"></i><span>正交投影</span></button>
+            </div>
+          </div>
+          <div class="dropdown">
+            <button class="button quiet menu-trigger" id="tools-menu-button" aria-haspopup="menu" aria-controls="tools-menu" aria-expanded="false">工具<i data-icon="chevron-down" class="chevron"></i></button>
+            <div class="menu" id="tools-menu" role="menu" aria-labelledby="tools-menu-button" hidden>
+              <button data-command="pack-manager" aria-keyshortcuts="Control+Shift+P Meta+Shift+P"><i data-icon="package"></i><span>资源包管理…</span><kbd>Ctrl+Shift+P</kbd></button>
+              <button id="mcp-status" aria-keyshortcuts="Control+Shift+M Meta+Shift+M"><i data-icon="settings-2"></i><span>MCP 设置</span><span class="connection-dot" aria-hidden="true"></span><kbd>Ctrl+Shift+M</kbd></button>
+              <hr role="separator" />
+              <button data-command="record-edits" data-command-label><i data-icon="circle-dot"></i><span>录制操作</span></button>
+              <button data-command="replay-edits" data-command-label><i data-icon="play"></i><span>回放操作</span></button>
+              <hr role="separator" />
+              <button data-command="help" aria-keyshortcuts="F1"><i data-icon="circle-help"></i><span>操作快捷键…</span><kbd>F1</kbd></button>
+            </div>
+          </div>
+        </nav>
+        <div class="dropdown export-dropdown">
+          <button class="button primary" id="export-menu-button" aria-haspopup="menu" aria-controls="export-menu" aria-expanded="false" title="导出 (Ctrl+Shift+E)" aria-keyshortcuts="Control+Shift+E Control+Shift+S Meta+Shift+E Meta+Shift+S"><i data-icon="download"></i><span>导出</span><i data-icon="chevron-down" class="chevron"></i></button>
+          <div class="menu" id="export-menu" role="menu" aria-labelledby="export-menu-button" hidden>
+            <button data-format="nbt"><i data-icon="file-box"></i><span>Java 版结构</span><small>.nbt</small></button>
+            <button data-format="litematic"><i data-icon="layers"></i><span>投影文件</span><small>.litematic</small></button>
+            <button data-format="mcstructure" data-desktop-format hidden disabled><i data-icon="box"></i><span>基岩版结构</span><small>.mcstructure</small></button>
+            <hr role="separator" />
+            <button id="export-image" disabled><i data-icon="image-down"></i><span>透明图片</span><small>.png</small></button>
           </div>
         </div>
       </div>
+      <nav class="project-tabs" id="project-tabs" aria-label="打开的项目"></nav>
     </header>
 
     <main class="workspace" aria-label="建筑编辑器">
@@ -80,10 +125,9 @@
             <button class="icon-button" id="grid-toggle" title="显示网格" aria-label="显示网格" aria-pressed="true"><i data-icon="grid-3x3"></i></button>
             <button class="icon-button" id="frame" title="聚焦建筑 (F)" aria-label="聚焦建筑"><i data-icon="scan"></i></button>
             <span class="toolbar-divider"></span>
-            <button type="button" class="icon-button view-preset" data-preset="angled" title="旋转到斜视角">斜视</button>
-            <button type="button" class="icon-button view-preset" data-preset="isometric" title="旋转到等轴视角">等轴</button>
+            <button type="button" class="icon-button view-preset" id="view-angled" data-preset="angled" title="旋转到斜视角">斜视</button>
+            <button type="button" class="icon-button view-preset" id="view-isometric" data-preset="isometric" title="旋转到等轴视角">等轴</button>
             <span class="toolbar-divider"></span>
-            <button class="icon-button" id="export-image" title="导出透明 PNG" aria-label="导出透明 PNG" disabled><i data-icon="image-down"></i></button>
             <button class="icon-button" id="record-edits" title="录制操作" aria-label="录制操作" disabled><i data-icon="circle-dot"></i></button>
             <button class="icon-button" id="replay-edits" title="回放操作" aria-label="回放操作" disabled><i data-icon="play"></i></button>
           </div>
@@ -98,8 +142,8 @@
               <button type="button" class="compass-endpoint" data-axis-view="front" aria-label="Z 轴正视" title="从 +Z 方向正视"></button>
             </div>
             <div class="view-presets" role="group" aria-label="相机投影">
-              <button data-projection="perspective" aria-pressed="true" title="透视投影">透视</button>
-              <button data-projection="orthographic" aria-pressed="false" title="正交投影">正交</button>
+              <button id="projection-perspective" data-projection="perspective" aria-pressed="true" title="透视投影">透视</button>
+              <button id="projection-orthographic" data-projection="orthographic" aria-pressed="false" title="正交投影">正交</button>
             </div>
           </div>
           <div class="canvas-hints" id="canvas-hints"><span><i data-icon="mouse"></i>中键单击吸取 · 拖动旋转</span><span>右键平移</span><span>滚轮缩放</span></div>
@@ -239,8 +283,10 @@
         <div><dt>聚焦 / 搜索</dt><dd><kbd>F</kbd><kbd>/</kbd></dd></div>
         <div><dt>撤销</dt><dd><kbd>Ctrl+Z</kbd></dd></div>
         <div><dt>重做</dt><dd><kbd>Ctrl+Y</kbd><kbd>Ctrl+Shift+Z</kbd></dd></div>
-        <div><dt>新建 / 打开</dt><dd><kbd>Ctrl+N</kbd><kbd>Ctrl+O</kbd></dd></div>
-        <div><dt>保存 / 另存为</dt><dd><kbd>Ctrl+S</kbd><kbd>Ctrl+Shift+S</kbd></dd></div>
+        <div><dt>新建 / 打开 / 关闭标签页</dt><dd><kbd>Ctrl+N</kbd><kbd>Ctrl+O</kbd><kbd>Ctrl+W</kbd></dd></div>
+        <div><dt>保存 / 导出</dt><dd><kbd>Ctrl+S</kbd><kbd>Ctrl+Shift+E</kbd></dd></div>
+        <div><dt>项目设置</dt><dd><kbd>Ctrl+,</kbd></dd></div>
+        <div><dt>资源包管理 / MCP 设置</dt><dd><kbd>Ctrl+Shift+P</kbd><kbd>Ctrl+Shift+M</kbd></dd></div>
       </dl>
     </dialog>
     <div class="brush-popover" id="brush-popover" popover="manual" role="dialog" aria-labelledby="brush-popover-title">
