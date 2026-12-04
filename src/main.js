@@ -120,13 +120,13 @@ const replayExports = new Map();
 let mcp = { url: '', error: desktop ? '' : '请使用桌面应用启动 MCP 服务。' };
 let viewport;
 let toastTimer;
-const mcpAccessNotes = {
-  disabled: '拒绝所有 MCP 工具调用。',
-  read_only: '可查看项目、方块、截图、模型预览和回放导出进度。',
-  read_write: '可编辑场景、操作视图并打开、保存或导出文件。',
+const mcpAccessModes = {
+  disabled: { label: '已禁用', note: '拒绝所有 MCP 工具调用。' },
+  read_only: { label: '只读', note: '可查看项目、方块、截图、模型预览和回放导出进度。' },
+  read_write: { label: '读写', note: '可编辑场景、操作视图并打开、保存或导出文件。' },
 };
 const storedMcpAccess = localStorage.getItem(MCP_ACCESS_KEY);
-let mcpAccess = Object.hasOwn(mcpAccessNotes, storedMcpAccess) ? storedMcpAccess : 'read_write';
+let mcpAccess = Object.hasOwn(mcpAccessModes, storedMcpAccess) ? storedMcpAccess : 'read_write';
 let mcpSettingsBusy = false;
 let allowMcpPackImport = false;
 
@@ -1958,11 +1958,16 @@ onClick('help', () => byId('help-dialog').showModal());
 
 function renderMcp(resetPort = false) {
   const online = Boolean(mcp.url && !mcp.error);
-  const element = byId('mcp-status');
-  element.classList.toggle('online', online && mcpAccess !== 'disabled');
-  element.classList.toggle('offline', Boolean(mcp.error));
+  const accessMode = mcpAccessModes[mcpAccess];
+  const stateLabel = online ? accessMode.label : mcp.error ? '不可用' : '启动中';
   const description = mcp.error || (online ? 'MCP 服务正在监听本机连接。' : '正在启动 MCP 服务…');
-  element.title = description;
+  for (const id of ['mcp-status', 'mcp-statusbar']) {
+    const indicator = byId(id);
+    indicator.classList.toggle('online', online && mcpAccess !== 'disabled');
+    indicator.classList.toggle('offline', Boolean(mcp.error));
+    indicator.title = online ? `${description}\n${mcp.url}` : description;
+  }
+  byId('mcp-status-label').textContent = `MCP ${stateLabel}`;
   byId('mcp-dialog-status').textContent = description;
   byId('mcp-address').value = mcp.url;
   byId('copy-mcp').disabled = !online;
@@ -1973,7 +1978,7 @@ function renderMcp(resetPort = false) {
   const access = byId('mcp-access');
   access.value = mcpAccess;
   access.disabled = !mcp.url || mcpSettingsBusy;
-  byId('mcp-access-note').textContent = mcpAccessNotes[mcpAccess];
+  byId('mcp-access-note').textContent = accessMode.note;
   const permission = byId('mcp-allow-pack-import');
   permission.checked = allowMcpPackImport;
   permission.disabled = !online || mcpAccess !== 'read_write' || mcpSettingsBusy;
@@ -2036,6 +2041,7 @@ function showMcpSettings() {
   byId('mcp-dialog').showModal();
 }
 onClick('mcp-status', showMcpSettings);
+onClick('mcp-statusbar', showMcpSettings);
 onClick('app-settings-mcp', showMcpSettings);
 onClick('copy-mcp', async () => {
   const input = byId('mcp-address');

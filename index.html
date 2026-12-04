@@ -55,7 +55,7 @@
             <button class="button quiet menu-trigger" id="tools-menu-button" aria-haspopup="menu" aria-controls="tools-menu" aria-expanded="false">工具<i data-icon="chevron-down" class="chevron"></i></button>
             <div class="menu" id="tools-menu" role="menu" aria-labelledby="tools-menu-button" hidden>
               <button data-command="pack-manager" aria-keyshortcuts="Control+Shift+P Meta+Shift+P"><i data-icon="package"></i><span>资源包管理…</span><kbd>Ctrl+Shift+P</kbd></button>
-              <button id="mcp-status" aria-keyshortcuts="Control+Shift+M Meta+Shift+M"><i data-icon="settings-2"></i><span>MCP 设置</span><span class="connection-dot" aria-hidden="true"></span><kbd>Ctrl+Shift+M</kbd></button>
+              <button id="mcp-status" class="mcp-indicator" aria-keyshortcuts="Control+Shift+M Meta+Shift+M"><i data-icon="settings-2"></i><span>MCP 设置</span><span class="connection-dot" aria-hidden="true"></span><kbd>Ctrl+Shift+M</kbd></button>
               <hr role="separator" />
               <button data-command="record-edits" data-command-label><i data-icon="circle-dot"></i><span>录制操作</span></button>
               <button data-command="replay-edits" data-command-label><i data-icon="play"></i><span>回放操作</span></button>
@@ -206,7 +206,15 @@
 
     <footer class="statusbar">
       <div class="status-message"><span class="status-dot"></span><span id="status-message" role="status">就绪</span></div>
-      <div class="status-data"><span id="replay-progress" hidden></span><span id="cursor-position" class="coordinates">X — &nbsp; Y — &nbsp; Z —</span><label class="work-layer"><i data-icon="layers"></i>工作层 <input id="work-layer" type="number" min="-1000000" max="1000000" value="0" aria-label="工作层 Y 坐标" /></label><span class="edition" id="edition">Minecraft Java</span></div>
+      <div class="status-data">
+        <span id="replay-progress" hidden></span>
+        <span id="cursor-position" class="coordinates">X — &nbsp; Y — &nbsp; Z —</span>
+        <label class="work-layer"><i data-icon="layers"></i>工作层 <input id="work-layer" type="number" min="-1000000" max="1000000" value="0" aria-label="工作层 Y 坐标" /></label>
+        <span class="edition" id="edition">Minecraft Java</span>
+        <button class="mcp-indicator status-mcp" id="mcp-statusbar" type="button" aria-haspopup="dialog" aria-controls="mcp-dialog">
+          <span class="connection-dot" aria-hidden="true"></span><span id="mcp-status-label">MCP</span>
+        </button>
+      </div>
     </footer>
 
     <dialog id="pack-dialog" class="dialog">

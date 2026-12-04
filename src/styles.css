@@ -99,8 +99,8 @@ kbd {
 .subtle { border-color: #3a4250; background: #242b35; color: #d8dfe7; }
 .subtle:hover:not(:disabled) { background: #2e3743; border-color: #525e70; }
 .connection-dot { background: #737e8a; width: 6px; height: 6px; }
-#mcp-status.online .connection-dot { background: #83cb9b; box-shadow: 0 0 0 3px #6ecb9424; }
-#mcp-status.offline .connection-dot { background: #dda382; }
+.mcp-indicator.online .connection-dot { background: #83cb9b; box-shadow: 0 0 0 3px #6ecb9424; }
+.mcp-indicator.offline .connection-dot { background: #dda382; }
 .toolbar-divider { display: inline-block; width: 1px; height: 21px; margin: 0 3px; background: var(--line); }
 .main-menus { display: flex; align-items: center; gap: 2px; }
 .menu-trigger { height: 32px; gap: 5px; padding: 0 9px; }
@@ -314,11 +314,13 @@ kbd {
 #replay-progress { color: var(--accent-bright); white-space: nowrap; }
 #replay-progress.recording { color: #ff9e97; }
 .coordinates { color: #c4ceda; font-size: 10px; }
-.work-layer, .edition { border-left: 1px solid #333d4a; padding-left: 10px; white-space: nowrap; }
+.work-layer, .edition, .status-mcp { border-left: 1px solid #333d4a; padding-left: 10px; white-space: nowrap; }
 .work-layer { display: inline-flex; align-items: center; gap: 6px; }
 .work-layer svg { width: 13px; height: 13px; }
 .work-layer input { width: 50px; height: 22px; padding-left: 5px; font: 10px var(--mono); }
 .edition { font: 9px var(--mono); }
+.status-mcp { min-height: 22px; }
+.status-mcp:hover { color: var(--text); }
 .dialog {
   width: min(490px, calc(100vw - 30px));
   max-height: min(620px, calc(100vh - 30px));
