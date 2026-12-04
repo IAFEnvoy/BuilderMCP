@@ -42,6 +42,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -56,7 +58,13 @@ jobs:
           sudo apt-get install -y ${{ matrix.dependencies }}
 
       - name: Install npm dependencies (including Tauri CLI)
-        run: npm install
+        run: npm ci
+
+      - name: Cache Rust dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+          key: ${{ matrix.target }}
 
       - name: Build Tauri executable
         run: npx tauri build --target ${{ matrix.target }} --no-bundle

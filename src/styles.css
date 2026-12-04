@@ -421,3 +421,35 @@ kbd {
   .menu-trigger .chevron { display: none; }
   #export-menu-button { min-width: 0; padding: 0 8px; }
 }
+
+/* DSH 侧栏：窄宽度下把方块库和检查器收成抽屉，把整行留给三维视图。 */
+html.hosted .drawer-backdrop { display: none; }
+html.hosted .library, html.hosted .inspector { min-height: 0; }
+
+@media (max-width: 900px) {
+  html.hosted .hosted-drawers { display: block; }
+  html.hosted .statusbar .coordinates { display: none; }
+  html.hosted .workspace { position: relative; grid-template-columns: minmax(0, 1fr); }
+  html.hosted .library, html.hosted .inspector {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 6;
+    width: min(300px, 88%);
+    transition: transform 0.18s ease;
+  }
+  html.hosted .library { left: 0; transform: translateX(-102%); box-shadow: 10px 0 26px #0007; }
+  html.hosted .inspector { right: 0; transform: translateX(102%); box-shadow: -10px 0 26px #0007; }
+  html.hosted[data-drawer='library'] .library,
+  html.hosted[data-drawer='inspector'] .inspector { transform: none; }
+  html.hosted .drawer-backdrop { position: absolute; inset: 0; z-index: 5; background: #05070a99; }
+  html.hosted[data-drawer='library'] .drawer-backdrop,
+  html.hosted[data-drawer='inspector'] .drawer-backdrop { display: block; }
+}
+
+@media (max-width: 560px) {
+  html.hosted .project-tab { max-width: 46%; padding: 0 6px; }
+  html.hosted .view-actions .view-preset { width: 30px; }
+}
+.hosted-drawers { display: none; }
+

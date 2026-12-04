@@ -136,3 +136,7 @@ MCP 写入或预览旗帜时可传入 `blockEntity` 和旗帜状态。拼图方�
 ```
 
 普通箱子、陷阱箱和铜箱子可在右侧设置战利品表，数据随 Java `.nbt` 和 `.litematic` 保存。MCP 的 `set_blocks` 可传入 `blockEntity: {"lootTable":"minecraft:chests/simple_dungeon","lootTableSeed":"9223372036854775807"}`。种子用有符号 64 位十进制字符串表示，省略或设为 `"0"` 时由游戏随机生成。
+
+## DSH 插件
+
+`dsh/` 是把同一份编辑器前端做成 DSH（DeepSeek Harness）插件的 bundle：在 DSH 右侧栏打开「方块工坊」页签，页面通过 iframe 加载 `/builder-mcp/`，插件同时在该进程内提供 `http://127.0.0.1:38741/mcp`，模型与用户操作同一个侧栏场景。构建与安装见 [dsh/README.md](dsh/README.md)；侧栏模式暂不支持基岩版 `.mcstructure`。

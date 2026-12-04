@@ -1,9 +1,13 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
+import { browserPacks, connectHostedMcp, hostMinecraftTranslations, hosted, readHostFile, writeHostFile } from './hosted.js';
 import { JAVA_STRUCTURE_FORMATS } from './scene.js';
 
 export const desktop = isTauri();
+export { hosted };
+/** 可以读写资源包、保存到宿主文件的模式（桌面版，或 DSH 侧栏托管版）。 */
+export const fileHost = desktop || hosted;
 export const PACK_ARCHIVE_FORMATS = ['zip', 'jar'];
 export const STRUCTURE_FORMATS = desktop ? [...JAVA_STRUCTURE_FORMATS, 'mcstructure'] : JAVA_STRUCTURE_FORMATS;
 
@@ -90,6 +94,10 @@ function downloadFile(bytes, name, extension) {
 }
 
 export async function saveFile(bytes, name, extension) {
+  if (hosted) {
+    const saved = await writeHostFile(bytes, safeFilename(name) + '.' + extension);
+    return saved.path;
+  }
   if (!desktop) return downloadFile(bytes, name, extension);
   const path = await chooseSavePath(name, extension);
   if (!path) return null;
@@ -97,16 +105,32 @@ export async function saveFile(bytes, name, extension) {
   return path;
 }
 
-export function readStructureFile(path) {
-  structureFileInfo(path);
+export async function readStructureFile(path) {
+  const { name, format } = structureFileInfo(path);
+  if (hosted) {
+    const { decodeStructure } = await import('./structure.js');
+    return { path, format, project: await decodeStructure(await readHostFile(path), format, name) };
+  }
   return invoke('read_structure_file', { path });
 }
 
-export function saveStructureFile(project, path, format, overwrite, { preserveOrigin = true } = {}) {
+export async function saveStructureFile(project, path, format, overwrite, { preserveOrigin = true } = {}) {
+  if (hosted) {
+    if (format === 'mcstructure') throw new Error('DSH 侧栏模式暂不支持基岩版 .mcstructure，请使用桌面版保存。');
+    const { encodeStructure } = await import('./structure.js');
+    const bytes = encodeStructure(project, format, { preserveOrigin, softwareVersion: __BUILDER_MCP_VERSION__ });
+    const saved = await writeHostFile(bytes, path ?? `${safeFilename(project.name ?? 'build')}.${format}`, overwrite);
+    return { path: saved.path, format, bytes: bytes.length };
+  }
   return invoke('save_structure_file', { path, format, overwrite, preserveOrigin, project });
 }
 
-export function saveReplayFile(buffer, path, overwrite) {
+export async function saveReplayFile(buffer, path, overwrite) {
+  if (hosted) {
+    const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    const saved = await writeHostFile(data, path ?? 'replay.webm', overwrite);
+    return { path: saved.path, bytes: data.length };
+  }
   return invoke('save_replay_file', { path, overwrite, data: encodeBase64(new Uint8Array(buffer)) });
 }
 
@@ -118,13 +142,14 @@ export async function saveStructureAs(project, name, format, checkPath) {
     checkPath?.(path);
     return saveStructureFile(project, path, format, true);
   }
+  if (hosted) return saveStructureFile(project, safeFilename(name) + '.' + format, format, true);
   const { encodeStructure } = await import('./structure.js');
   const bytes = encodeStructure(project, format, { preserveOrigin: true, softwareVersion: __BUILDER_MCP_VERSION__ });
   const path = downloadFile(bytes, name, format);
   return { path, format, bytes: bytes.length };
 }
 
-export const packsOnDisk = {
+export const packsOnDisk = hosted ? browserPacks : {
   list: () => invoke('list_resource_packs'),
   setOrder: ids => invoke('set_resource_pack_order', { ids }),
   read: async id => new Uint8Array(await invoke('read_resource_pack', { id })),
@@ -146,9 +171,12 @@ export const packsOnDisk = {
   import: path => invoke('import_resource_pack', { path }),
 };
 
-export const minecraftTranslations = (version, locale) => invoke('minecraft_translations', { version, locale });
+export const minecraftTranslations = hosted
+  ? hostMinecraftTranslations
+  : (version, locale) => invoke('minecraft_translations', { version, locale });
 
 export async function connectMcp(dispatch) {
+  if (hosted) return connectHostedMcp(dispatch);
   let queue = Promise.resolve();
   await listen('builder-mcp-request', event => {
     const { id, name, arguments: args } = event.payload;
