@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { boxBetween, boundsOf, cellKey, MAX_BLOCKS, MAX_COORDINATE } from './scene.js';
+import { boxBetween, boundsOf, cellKey, MAX_COORDINATE } from './scene.js';
 import { applyTexture, buildGeometry, connectedModelFaces, materialKey, tintFor } from './model-geometry.js';
 import { connectFaces } from './connected-textures.js';
 import { createTexturePlayer } from './texture-animation.js';
@@ -81,8 +81,7 @@ function outline(color) {
 
 function searchOutline(position) {
   const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setAttribute('position', position);
-  geometry.setAttribute('cell', new THREE.InstancedBufferAttribute(new Float32Array(MAX_BLOCKS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('position', position.clone());
   geometry.instanceCount = 0;
   const material = new THREE.ShaderMaterial({
     uniforms: { color: { value: new THREE.Color('#9eb4ff') } },
@@ -503,7 +502,8 @@ export class Viewport {
     }
 
     const geometry = this.searchOutline.geometry;
-    const cells = geometry.getAttribute('cell');
+    const previousCells = geometry.getAttribute('cell');
+    let cells = previousCells;
     const matches = new Map();
     let count = 0;
     for (const { pos, state: { name } } of this.build.blocks.values()) {
@@ -512,7 +512,19 @@ export class Viewport {
         match = this.searchMatch(name);
         matches.set(name, match);
       }
-      if (match) cells.setXYZ(count++, ...pos);
+      if (!match) continue;
+      if (!cells || count === cells.count) {
+        const capacity = Math.max(256, count * 2);
+        const positions = new Float32Array(capacity * 3);
+        if (cells) positions.set(cells.array);
+        cells = new THREE.InstancedBufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
+      }
+      cells.setXYZ(count++, ...pos);
+    }
+    if (cells !== previousCells) {
+      // Release the old GPU buffer and reset Three.js's cached instance capacity.
+      geometry.dispose();
+      geometry.setAttribute('cell', cells);
     }
     geometry.instanceCount = count;
     this.searchOutline.visible = count > 0;

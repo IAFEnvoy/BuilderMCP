@@ -20,7 +20,7 @@ import { DEFAULT_LOCALE, ENGLISH_LOCALE, LOCALE_KEY, localeName, normalizeLocale
 import { dataVersionFor, minecraftVersionFor, MINECRAFT_RELEASES } from './minecraft-versions.js';
 import { ModelPreview } from './model-preview.js';
 import { BlockCatalog, loadArchive } from './resource-pack.js';
-import { BuildScene, boundsOf, cellKey, emptyProject, MAX_COORDINATE, samePoint } from './scene.js';
+import { BuildScene, boundsOf, cellKey, DEFAULT_BLOCK_LIMIT, emptyProject, MAX_COORDINATE, samePoint } from './scene.js';
 import { DEFAULT_CAMERA_PRESET, drawCompass, Viewport } from './viewport.js';
 
 const byId = id => document.getElementById(id);
@@ -34,6 +34,11 @@ const brushPopover = byId('brush-popover');
 const brushFields = byId('brush-properties');
 const modIdFilter = byId('block-mod-id');
 const unsavedDialog = byId('unsaved-dialog');
+const settingsDialog = byId('app-settings-dialog');
+const settingsLanguage = byId('settings-language');
+const settingsVersion = byId('settings-minecraft-version');
+const settingsLimit = byId('settings-block-limit');
+const settingsError = byId('app-settings-error');
 const packList = byId('pack-list');
 const packImportButtons = document.querySelectorAll('[data-pack-type]');
 const packProgressPanels = document.querySelectorAll('[data-pack-progress]');
@@ -48,6 +53,8 @@ const compass = byId('compass');
 const compassEndpoints = new Map([...document.querySelectorAll('[data-axis-view]')].map(button => [button.dataset.axisView, button]));
 const brushTools = new Set(['place', 'replace', 'fill']);
 const PALETTE_PAGE_SIZE = 120;
+const BLOCK_COUNT_WARNING = 1_000_000;
+const APP_SETTINGS_KEY = 'buildermcp.appSettings';
 const FAVORITES_KEY = 'buildermcp.blockFavorites';
 const MCP_ACCESS_KEY = 'buildermcp.mcpAccess';
 const REPLAY_STEP_MS = 200;
@@ -80,12 +87,12 @@ for (const element of document.querySelectorAll('[data-desktop-format]')) {
 }
 
 const projectClipboard = { selection: null };
-let activeProject = createProjectTab(emptyProject(), null, true);
+let appSettings = readAppSettings();
+let activeProject = createProjectTab(emptyProject(dataVersionFor(appSettings.minecraftVersion)), null, true);
 const projectTabs = [activeProject];
 let build = activeProject.scene;
 let unobserveScene;
-let locale = normalizeLocale(localStorage.getItem(LOCALE_KEY)) ?? DEFAULT_LOCALE;
-let catalog = new BlockCatalog([], locale);
+let catalog = new BlockCatalog([], appSettings.locale);
 let officialVersion = null;
 let officialLocales = [];
 let officialLanguages = new Map();
@@ -638,12 +645,20 @@ entityForm.addEventListener('submit', event => {
   } catch (error) { handleError(error); }
 });
 
+function updateSceneLimit() {
+  const { blocks, blockLimit } = build;
+  byId('scene-block-limit').textContent = blockLimit.toLocaleString();
+  byId('scene-limit-warning').hidden = blocks.size <= blockLimit;
+  byId('scene-performance-warning').hidden = blocks.size <= BLOCK_COUNT_WARNING;
+}
+
 function updateScene(change = {}) {
   if (!change.selection) {
     updateProjectTab(activeProject);
     byId('undo').disabled = !build.history.length;
     byId('redo').disabled = !build.future.length;
     byId('scene-count').textContent = build.blocks.size.toLocaleString();
+    updateSceneLimit();
     byId('scene-bounds').textContent = build.bounds?.size.join(' × ') ?? '—';
     byId('minecraft-version').textContent = minecraftVersionFor(build.dataVersion) ?? '未知版本';
     byId('edition').textContent = activeProject.file?.format === 'mcstructure' ? 'Minecraft Bedrock' : 'Minecraft Java';
@@ -1062,7 +1077,7 @@ function projectInfo(project = activeProject) {
 }
 
 function createProjectTab(project, file = null, placeholder = false) {
-  const scene = new BuildScene(project, projectClipboard);
+  const scene = new BuildScene(project, projectClipboard, appSettings.blockLimit);
   return { scene, file, placeholder, savedRevision: scene.revision };
 }
 
@@ -1179,13 +1194,17 @@ function closeProjectTab(project) {
     const index = projectTabs.indexOf(project);
     projectTabs.splice(index, 1);
     if (project === activeProject) {
-      if (!projectTabs.length) projectTabs.push(createProjectTab(emptyProject(build.dataVersion), null, true));
+      if (!projectTabs.length) projectTabs.push(createProjectTab(emptyProject(newProjectDataVersion()), null, true));
       activateProject(projectTabs[Math.min(index, projectTabs.length - 1)]);
     } else renderProjectTabs();
   });
 }
 
-function newProject(name, dataVersion = build.dataVersion, replace = false) {
+function newProjectDataVersion() {
+  return dataVersionFor(appSettings.minecraftVersion) ?? build.dataVersion;
+}
+
+function newProject(name, dataVersion = newProjectDataVersion(), replace = false) {
   const project = emptyProject(dataVersion);
   if (name !== undefined) project.name = name;
   appendProject(createProjectTab(project), replace);
@@ -1314,7 +1333,7 @@ function updateCatalog() {
     officialLocales = [];
     officialLanguages = new Map();
   }
-  catalog = new BlockCatalog(active, locale, officialLanguages);
+  catalog = new BlockCatalog(active, appSettings.locale, officialLanguages);
   modelPreview.setCatalog();
   chooseBrush(brush && catalog.blocks.has(brush.name) ? brush : null, false, brushEntity);
   renderSelectionState(build.selected, true);
@@ -1337,19 +1356,24 @@ function renderModIds() {
 }
 
 function renderLanguages() {
-  const input = byId('block-language');
+  const { locale } = appSettings;
   const preferred = [DEFAULT_LOCALE, ENGLISH_LOCALE];
   const others = [...new Set([...officialLocales, ...catalog.languages.keys(), locale])]
     .filter(code => !preferred.includes(code))
     .map(code => new Option(localeName(code), code))
     .sort((a, b) => a.text.localeCompare(b.text));
-  input.replaceChildren(...preferred.map(code => new Option(localeName(code), code)), ...others);
+  const options = [...preferred.map(code => new Option(localeName(code), code)), ...others];
+  const input = byId('block-language');
+  input.replaceChildren(...options);
   input.value = locale;
   input.toggleAttribute('aria-busy', languageRequests.has(`${officialVersion}/${locale}`));
+  const draft = settingsDialog.open ? settingsLanguage.value : locale;
+  settingsLanguage.replaceChildren(...options.map(option => option.cloneNode(true)));
+  settingsLanguage.value = options.some(option => option.value === draft) ? draft : locale;
 }
 
 function updateNames() {
-  catalog.setLocale(locale);
+  catalog.setLocale(appSettings.locale);
   renderSelectedBlock(inspectedSelection);
   renderPalette(false);
   renderLanguages();
@@ -1358,7 +1382,7 @@ function updateNames() {
 async function loadOfficialLanguage() {
   if (!desktop || !officialVersion) return;
   const version = officialVersion;
-  const code = locale;
+  const code = appSettings.locale;
   if (officialLanguages.has(code)) return;
   const key = `${version}/${code}`;
   if (languageRequests.has(key)) return;
@@ -1370,13 +1394,13 @@ async function loadOfficialLanguage() {
     if (version !== officialVersion) return;
     if (result.locales.length) officialLocales = result.locales;
     if (!result.unavailable) officialLanguages.set(code, new Map(Object.entries(result.labels)));
-    if (code === locale) updateNames();
+    if (code === appSettings.locale) updateNames();
     else renderLanguages();
   } catch (error) {
     console.warn('Minecraft translations unavailable', error);
   } finally {
     languageRequests.delete(key);
-    input.toggleAttribute('aria-busy', languageRequests.has(`${officialVersion}/${locale}`));
+    input.toggleAttribute('aria-busy', languageRequests.has(`${officialVersion}/${appSettings.locale}`));
   }
 }
 
@@ -1675,12 +1699,56 @@ async function loadPacks() {
   });
 }
 
+function readAppSettings() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)); }
+  catch { /* Invalid saved preferences fall back to their defaults. */ }
+  const locale = normalizeLocale(saved?.locale) ?? normalizeLocale(localStorage.getItem(LOCALE_KEY)) ?? DEFAULT_LOCALE;
+  const blockLimit = Number.isSafeInteger(saved?.blockLimit) && saved.blockLimit >= 0 ? saved.blockLimit : DEFAULT_BLOCK_LIMIT;
+  const minecraftVersion = dataVersionFor(saved?.minecraftVersion) === undefined ? '' : saved.minecraftVersion;
+  return { locale, blockLimit, minecraftVersion };
+}
+
+function saveAppSettings(next) {
+  localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(next));
+  const previous = appSettings;
+  appSettings = next;
+  if (next.blockLimit !== previous.blockLimit) {
+    for (const { scene } of projectTabs) scene.blockLimit = next.blockLimit;
+    updateSceneLimit();
+  }
+  if (next.locale !== previous.locale) {
+    updateNames();
+    void loadOfficialLanguage();
+  }
+}
+
+function updateLimitWarning() {
+  const over = settingsLimit.valueAsNumber > BLOCK_COUNT_WARNING;
+  byId('settings-limit-warning').hidden = !over;
+  settingsLimit.setAttribute('aria-describedby', over ? 'settings-limit-note settings-limit-warning' : 'settings-limit-note');
+}
+
+function minecraftVersionOptions() {
+  return MINECRAFT_RELEASES.map(([version]) => new Option(version, version));
+}
+
+function showAppSettings() {
+  settingsLanguage.value = appSettings.locale;
+  settingsVersion.replaceChildren(new Option('沿用当前项目（首次启动为 1.21.1）', ''), ...minecraftVersionOptions());
+  settingsVersion.value = appSettings.minecraftVersion;
+  settingsLimit.value = appSettings.blockLimit;
+  settingsError.hidden = true;
+  updateLimitWarning();
+  settingsDialog.showModal();
+}
+
 function projectSettings() {
   byId('edit-name').value = build.name;
   const versions = byId('edit-minecraft-version');
   const currentVersion = minecraftVersionFor(build.dataVersion);
   const currentValue = currentVersion ?? String(build.dataVersion);
-  const options = MINECRAFT_RELEASES.map(([version]) => new Option(version, version));
+  const options = minecraftVersionOptions();
   if (!currentVersion) options.unshift(new Option('保留原版本', currentValue));
   versions.replaceChildren(...options);
   versions.value = currentValue;
@@ -1761,10 +1829,8 @@ paletteFavorites.addEventListener('click', () => {
 });
 modIdFilter.addEventListener('change', resetPalette);
 byId('block-language').addEventListener('change', event => {
-  locale = event.target.value;
-  localStorage.setItem(LOCALE_KEY, locale);
-  updateNames();
-  void loadOfficialLanguage();
+  try { saveAppSettings({ ...appSettings, locale: event.target.value }); }
+  catch (error) { handleError(error); }
 });
 palette.addEventListener('click', event => {
   const favorite = event.target.closest('.tile-favorite');
@@ -1838,12 +1904,30 @@ byId('project-form').addEventListener('submit', event => {
     byId('project-dialog').close();
   } catch (error) { handleError(error); }
 });
+settingsLimit.max = String(Number.MAX_SAFE_INTEGER);
+settingsLimit.addEventListener('input', updateLimitWarning);
+onClick('reset-block-limit', () => {
+  settingsLimit.value = DEFAULT_BLOCK_LIMIT;
+  updateLimitWarning();
+});
+byId('app-settings-form').addEventListener('submit', event => {
+  event.preventDefault();
+  try {
+    saveAppSettings({ blockLimit: settingsLimit.valueAsNumber, locale: settingsLanguage.value, minecraftVersion: settingsVersion.value });
+    settingsDialog.close();
+    status('已应用设置');
+  } catch (error) {
+    settingsError.textContent = errorMessage(error);
+    settingsError.hidden = false;
+  }
+});
 
 onClick('project-new', () => projectAction(() => newProject()));
 onClick('project-open', () => openEditorProjects(chooseStructureFiles));
 onClick('project-save', () => saveProject());
 onClick('project-close', () => closeProjectTab(activeProject));
 onClick('project-settings', projectSettings);
+onClick('app-settings', showAppSettings);
 onClick('scene-settings', projectSettings);
 onClick('search-blocks', () => paletteSearch.focus());
 for (const button of byId('export-menu').querySelectorAll('[data-format]')) button.addEventListener('click', () => {
@@ -1946,11 +2030,13 @@ byId('mcp-allow-pack-import').addEventListener('change', event => {
   else renderMcp();
 });
 
-onClick('mcp-status', () => {
+function showMcpSettings() {
   byId('mcp-settings-result').hidden = true;
   renderMcp(true);
   byId('mcp-dialog').showModal();
-});
+}
+onClick('mcp-status', showMcpSettings);
+onClick('app-settings-mcp', showMcpSettings);
 onClick('copy-mcp', async () => {
   const input = byId('mcp-address');
   input.select();
@@ -1959,7 +2045,7 @@ onClick('copy-mcp', async () => {
 });
 
 const menuShortcuts = {
-  n: 'project-new', o: 'project-open', s: 'project-save', w: 'project-close', ',': 'project-settings',
+  n: 'project-new', o: 'project-open', s: 'project-save', w: 'project-close', ',': 'app-settings',
   'shift+e': 'export-menu-button', 'shift+s': 'export-menu-button', 'shift+m': 'mcp-status', 'shift+p': 'pack-manager',
 };
 const clipboardShortcuts = { c: 'copy-selection', v: 'paste-selection' };
@@ -1989,7 +2075,7 @@ document.addEventListener('keydown', event => {
     } else if ((!editing || event.target.matches?.('#selection-state-fields select')) && ['z', 'shift+z', 'y'].includes(chord)) {
       event.preventDefault();
       headerMenus.close(true);
-      applyHistory(chord === 'z' ? 'undo' : 'redo');
+      byId(chord === 'z' ? 'undo' : 'redo').click();
     } else if (!editing && chord === 'a') {
       event.preventDefault();
       headerMenus.close(true);

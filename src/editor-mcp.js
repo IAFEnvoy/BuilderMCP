@@ -13,7 +13,7 @@ function page(items, offset = 0, limit = 50, maximum = 1000) {
 export function editorMcp(activeScene, editor) {
   const handlers = {
     get_scene: (_, scene) => ({
-      ...editor.projectInfo(), language: editor.catalog().locale, bounds: scene.bounds,
+      ...editor.projectInfo(), blockLimit: scene.blockLimit, language: editor.catalog().locale, bounds: scene.bounds,
       selection: { count: scene.selection.size, bounds: boundsOf(scene.selected) },
       camera: editor.cameraInfo(), resourcePacks: editor.packs(), openProjects: editor.openProjects(),
     }),

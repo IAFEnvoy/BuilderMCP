@@ -1,6 +1,56 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BuildScene, cellKey, emptyProject, MAX_COORDINATE } from '../src/scene.js';
+import { BuildScene, cellKey, DEFAULT_BLOCK_LIMIT, emptyProject, MAX_COORDINATE } from '../src/scene.js';
+
+test('lowering the scene limit allows edits that do not increase the block count', () => {
+  const scene = new BuildScene(emptyProject());
+  assert.equal(scene.blockLimit, 2 ** 31);
+  scene.fillBox([0, 0, 0], [2, 0, 0], 'stone');
+  scene.blockLimit = 2;
+
+  const revision = scene.revision;
+  scene.select(scene.blocks.keys());
+  scene.copySelection();
+  assert.throws(() => scene.setBlocks([{ pos: [3, 0, 0], state: 'stone' }]), /场景方块上限/);
+  assert.throws(() => scene.pasteSelection([4, 0, 0]), /场景方块上限/);
+  assert.throws(() => scene.fillBox([2, 0, 0], [3, 0, 0], 'stone'), /场景方块上限/);
+  assert.equal(scene.revision, revision);
+
+  assert.equal(scene.fillBox([0, 0, 0], [2, 0, 0], 'glass'), 3);
+  assert.equal(scene.transform({ origin: [4, 0, 0] }), 6);
+  assert.throws(() => scene.transform({ size: [4, 1, 1] }), /场景方块上限/);
+  assert.equal(scene.setBlocks([{ pos: [4, 0, 0], state: null }]), 1);
+  assert.throws(() => scene.setBlocks([{ pos: [4, 0, 0], state: 'stone' }]), /场景方块上限/);
+  assert.equal(scene.removeBox([5, 0, 0], [5, 0, 0]), 1);
+  assert.equal(scene.setBlocks([{ pos: [4, 0, 0], state: 'stone' }]), 1);
+  assert.equal(scene.blocks.size, 2);
+});
+
+test('an over-limit project can load and rejects history operations that would add too many blocks', () => {
+  const original = new BuildScene(emptyProject());
+  original.fillBox([0, 0, 0], [2, 0, 0], 'stone');
+  const scene = new BuildScene(original.snapshot(), undefined, 1);
+  assert.equal(scene.blocks.size, 3);
+
+  scene.selectBox([1, 0, 0], [2, 0, 0]);
+  assert.equal(scene.removeSelection(), 2);
+  assert.throws(() => scene.undo(), /场景方块上限/);
+  assert.equal(scene.blocks.size, 1);
+  scene.blockLimit = DEFAULT_BLOCK_LIMIT;
+  assert.equal(scene.undo(), true);
+
+  scene.blockLimit = 0;
+  assert.equal(scene.redo(), true);
+  assert.equal(scene.blocks.size, 1);
+  assert.equal(scene.removeBox([0, 0, 0], [0, 0, 0]), 1);
+  scene.blockLimit = 1;
+  scene.setBlocks([{ pos: [0, 0, 0], state: 'stone' }]);
+  assert.equal(scene.undo(), true);
+  scene.blockLimit = 0;
+  assert.throws(() => scene.redo(), /场景方块上限/);
+  scene.blockLimit = 1;
+  assert.equal(scene.redo(), true);
+});
 
 test('pasting a copied sparse selection preserves its states and undoes all edits together', () => {
   const first = { pos: [-3, 2, 5], state: { name: 'example:stairs', properties: { facing: 'west', half: 'top' } } };

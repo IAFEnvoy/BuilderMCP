@@ -22,7 +22,6 @@ mod bedrock;
 mod block_entities;
 
 pub const MAX_STRUCTURE_BYTES: usize = 128 * 1024 * 1024;
-const MAX_BLOCKS: usize = 200_000;
 const MAX_COORDINATE: i32 = 1_000_000;
 const MAX_LITEMATIC_VOLUME: usize = 16_000_000;
 const DEFAULT_DATA_VERSION: i32 = 3955;
@@ -210,9 +209,6 @@ fn add_block(
                 block_entity: entity.and_then(|tag| block_entities::read(state, tag)),
             },
         );
-        if blocks.len() > MAX_BLOCKS {
-            return Err("结构的方块数量超过编辑器上限。".into());
-        }
     }
     Ok(())
 }
@@ -602,8 +598,8 @@ pub fn encode(
     format: StructureFormat,
     preserve_origin: bool,
 ) -> Result<Vec<u8>, String> {
-    if project.version != 1 || project.blocks.len() > MAX_BLOCKS {
-        return Err("项目格式不受支持，或方块数量超过上限。".into());
+    if project.version != 1 {
+        return Err("项目格式不受支持。".into());
     }
     if project.name.trim().is_empty() || project.name.encode_utf16().count() > 120 {
         return Err("项目名称需要 1 至 120 个字符。".into());

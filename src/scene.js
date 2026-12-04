@@ -3,7 +3,7 @@ import { blockEntityOf } from './block-entities.js';
 
 export const DEFAULT_DATA_VERSION = dataVersionFor('1.21.1');
 export const JAVA_STRUCTURE_FORMATS = ['nbt', 'litematic'];
-export const MAX_BLOCKS = 200_000;
+export const DEFAULT_BLOCK_LIMIT = 2 ** 31;
 export const MAX_COORDINATE = 1_000_000;
 const MAX_FILL_VOLUME = 2_000_000;
 const MAX_HISTORY_CHANGES = 500_000;
@@ -112,8 +112,9 @@ export class BuildScene {
   revision = 0;
   lastRevision = 0;
 
-  constructor(project, clipboard = { selection: null }) {
+  constructor(project, clipboard = { selection: null }, blockLimit = DEFAULT_BLOCK_LIMIT) {
     this.#clipboard = clipboard;
+    this.blockLimit = blockLimit;
     this.load(project);
   }
 
@@ -127,7 +128,7 @@ export class BuildScene {
   }
 
   load({ version, name, dataVersion, blocks }) {
-    if (version !== 1 || !Array.isArray(blocks) || blocks.length > MAX_BLOCKS) throw new Error('项目格式不受支持，或方块数量超过上限。');
+    if (version !== 1 || !Array.isArray(blocks)) throw new Error('项目格式不受支持。');
     const metadata = projectMetadata(name, dataVersion);
     const loaded = new Map();
     for (const input of blocks) {
@@ -200,7 +201,7 @@ export class BuildScene {
   }
 
   setBlocks(entries, selection = this.selection) {
-    if (!Array.isArray(entries) || entries.length > MAX_BLOCKS) throw new Error('单次操作的方块数量超过上限。');
+    if (!Array.isArray(entries)) throw new Error('需要一个方块列表。');
     const updates = new Map();
     for (const input of entries) {
       const pos = [...point(input?.pos)];
@@ -225,7 +226,8 @@ export class BuildScene {
     const blockEntity = blockEntityOf(state, entity);
     const volume = size[0] * size[1] * size[2];
     const interior = size.reduce((n, edge) => n * Math.max(0, edge - 2), 1);
-    if (volume > MAX_FILL_VOLUME || volume - (hollow ? interior : 0) > MAX_BLOCKS) throw new Error('填充区域太大。');
+    if (volume > MAX_FILL_VOLUME) throw new Error('填充区域超过 200 万格。');
+    this.#checkBlockCount(volume - (hollow ? interior : 0));
 
     const updates = new Map();
     if (hollow) {
@@ -277,6 +279,7 @@ export class BuildScene {
     point(target.map((n, i) => n + targetSize[i] - 1), '选区末端');
     const scaleBoundary = (n, axis) => Math.ceil(n * targetSize[axis] / rotatedSize[axis] - 0.5);
     const updates = new Map([...this.selection].map(key => [key, null]));
+    const outsideCount = this.blocks.size - selected.length;
     const keys = new Set();
     for (const { pos, state, blockEntity } of selected) {
       const [x, y, z] = pos.map((n, i) => n - bounds.min[i]);
@@ -284,7 +287,7 @@ export class BuildScene {
       const min = rotated.map(scaleBoundary);
       const max = rotated.map((n, i) => scaleBoundary(n + 1, i));
       const count = max.reduce((n, end, i) => n * (end - min[i]), 1);
-      if (keys.size + count > MAX_BLOCKS) throw new Error('变换后的方块数量超过上限。');
+      this.#checkBlockCount(outsideCount + keys.size + count);
       if (!count) continue;
       const nextState = rotateState(state, turns);
       for (let sy = min[1]; sy < max[1]; sy++) {
@@ -303,6 +306,12 @@ export class BuildScene {
     return this.apply(updates, keys);
   }
 
+  #checkBlockCount(count) {
+    if (count > this.blockLimit && count > this.blocks.size) {
+      throw new Error(`这次操作会超过场景方块上限（${this.blockLimit.toLocaleString()}）。`);
+    }
+  }
+
   apply(updates, selection) {
     const changes = new Map();
     let count = this.blocks.size;
@@ -313,16 +322,17 @@ export class BuildScene {
       count += Number(Boolean(after)) - Number(Boolean(before));
       changes.set(key, { before, after });
     }
-    if (count > MAX_BLOCKS) throw new Error(`场景最多包含 ${MAX_BLOCKS.toLocaleString()} 个方块。`);
-    if (changes.size) this.commit(changes, selection);
+    this.#checkBlockCount(count);
+    if (changes.size) this.commit(changes, selection, undefined, count);
     return changes.size;
   }
 
-  commit(changes, selection, metadata) {
+  commit(changes, selection, metadata, afterCount = this.blocks.size) {
     const entry = {
       changes, metadata,
       beforeSelection: this.selection, afterSelection: new Set(selection),
       beforeRevision: this.revision, afterRevision: ++this.lastRevision,
+      beforeCount: this.blocks.size, afterCount,
     };
     this.history.push(entry);
     this.future = [];
@@ -350,16 +360,20 @@ export class BuildScene {
   }
 
   undo() {
-    const entry = this.history.pop();
+    const entry = this.history.at(-1);
     if (!entry) return false;
+    this.#checkBlockCount(entry.beforeCount);
+    this.history.pop();
     this.future.push(entry);
     this.restore(entry, 'before');
     return true;
   }
 
   redo() {
-    const entry = this.future.pop();
+    const entry = this.future.at(-1);
     if (!entry) return false;
+    this.#checkBlockCount(entry.afterCount);
+    this.future.pop();
     this.history.push(entry);
     this.restore(entry, 'after');
     return true;

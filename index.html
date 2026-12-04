@@ -19,8 +19,10 @@
               <button id="project-open" aria-keyshortcuts="Control+O Meta+O"><i data-icon="folder-open"></i><span>打开文件…</span><kbd>Ctrl+O</kbd></button>
               <button id="project-save" aria-keyshortcuts="Control+S Meta+S"><i data-icon="save"></i><span>保存</span><kbd>Ctrl+S</kbd></button>
               <hr role="separator" />
-              <button id="project-settings" aria-keyshortcuts="Control+, Meta+,"><i data-icon="settings-2"></i><span>项目设置…</span><kbd>Ctrl+,</kbd></button>
+              <button id="project-settings"><i data-icon="sliders-horizontal"></i><span>项目设置…</span></button>
               <button id="project-close" aria-keyshortcuts="Control+W Meta+W"><i data-icon="x"></i><span>关闭当前标签页</span><kbd>Ctrl+W</kbd></button>
+              <hr role="separator" />
+              <button id="app-settings" aria-keyshortcuts="Control+, Meta+,"><i data-icon="settings-2"></i><span>应用设置…</span><kbd>Ctrl+,</kbd></button>
             </div>
           </div>
           <div class="dropdown">
@@ -191,9 +193,12 @@
             <div class="section-heading"><h3><i data-icon="layers"></i>场景</h3><button class="icon-button small" id="scene-settings" title="项目设置" aria-label="项目设置"><i data-icon="settings-2"></i></button></div>
             <dl class="scene-stats">
               <div><dt>方块总数</dt><dd id="scene-count">0</dd></div>
+              <div><dt>方块上限</dt><dd id="scene-block-limit"></dd></div>
               <div><dt>包围盒尺寸</dt><dd id="scene-bounds">—</dd></div>
               <div><dt>Java 版导出版本</dt><dd id="minecraft-version">—</dd></div>
             </dl>
+            <p class="setting-note limit-warning scene-warning" id="scene-limit-warning" role="status" hidden>已超过方块上限。可删除方块或进行不增加总数的编辑。</p>
+            <p class="setting-note limit-warning scene-warning" id="scene-performance-warning" role="status" hidden>场景超过 100 万方块，编辑和渲染可能卡顿。</p>
           </section>
         </div>
       </aside>
@@ -222,6 +227,31 @@
       <div class="pack-progress-label"><span data-progress-name>当前资源包</span><span data-progress-stage></span></div>
       <progress data-progress-pack aria-label="当前资源包进度"></progress>
     </template>
+
+    <dialog id="app-settings-dialog" class="dialog" aria-labelledby="app-settings-title">
+      <form id="app-settings-form">
+        <div class="dialog-header"><h2 id="app-settings-title">应用设置</h2><button class="icon-button" type="button" data-close aria-label="关闭"><i data-icon="x"></i></button></div>
+        <div class="dialog-fields">
+          <label>方块语言<select id="settings-language"></select></label>
+          <label>新建项目的 Java 版版本<select id="settings-minecraft-version"></select></label>
+          <div class="limit-field">
+            <label for="settings-block-limit">每个场景的方块上限</label>
+            <div class="limit-input-row">
+              <input id="settings-block-limit" type="number" min="0" step="1" required aria-describedby="settings-limit-note" />
+              <button class="button subtle" id="reset-block-limit" type="button">恢复默认</button>
+            </div>
+            <p class="setting-note" id="settings-limit-note">应用于所有标签页的手动编辑和 MCP 操作。</p>
+            <p class="setting-note limit-warning" id="settings-limit-warning" role="status" hidden>超过 100 万方块时，编辑和渲染可能卡顿。</p>
+          </div>
+        </div>
+        <p class="dialog-error" id="app-settings-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="button subtle settings-mcp-link" id="app-settings-mcp" type="button"><i data-icon="settings-2"></i>MCP 设置…</button>
+          <button class="button quiet" type="button" data-close>取消</button>
+          <button class="button primary" type="submit">应用</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="project-dialog" class="dialog compact">
       <form id="project-form">
@@ -285,7 +315,7 @@
         <div><dt>重做</dt><dd><kbd>Ctrl+Y</kbd><kbd>Ctrl+Shift+Z</kbd></dd></div>
         <div><dt>新建 / 打开 / 关闭标签页</dt><dd><kbd>Ctrl+N</kbd><kbd>Ctrl+O</kbd><kbd>Ctrl+W</kbd></dd></div>
         <div><dt>保存 / 导出</dt><dd><kbd>Ctrl+S</kbd><kbd>Ctrl+Shift+E</kbd></dd></div>
-        <div><dt>项目设置</dt><dd><kbd>Ctrl+,</kbd></dd></div>
+        <div><dt>应用设置</dt><dd><kbd>Ctrl+,</kbd></dd></div>
         <div><dt>资源包管理 / MCP 设置</dt><dd><kbd>Ctrl+Shift+P</kbd><kbd>Ctrl+Shift+M</kbd></dd></div>
       </dl>
     </dialog>

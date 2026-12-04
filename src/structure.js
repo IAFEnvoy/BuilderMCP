@@ -1,7 +1,7 @@
 import { gzipSync } from 'fflate';
 import { readBlockEntity, writeBlockEntity } from './block-entities.js';
 import { readNbt, TAG } from './nbt.js';
-import { boundsOf, cellKey, emptyProject, isAir, JAVA_STRUCTURE_FORMATS, MAX_BLOCKS, point, stateKey, stateOf } from './scene.js';
+import { boundsOf, cellKey, emptyProject, isAir, JAVA_STRUCTURE_FORMATS, point, stateKey, stateOf } from './scene.js';
 
 const MAX_LITEMATIC_VOLUME = 16_000_000;
 
@@ -222,7 +222,6 @@ function addBlock(blocks, pos, state, tag) {
   point(pos, '导入方块的坐标');
   const blockEntity = readBlockEntity(state, tag);
   blocks.set(cellKey(pos), blockEntity ? { pos, state, blockEntity } : { pos, state });
-  if (blocks.size > MAX_BLOCKS) throw new Error('结构的方块数量超过编辑器上限。');
 }
 
 function readJavaBlocks(root, blocks) {
