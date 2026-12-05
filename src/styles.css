@@ -305,20 +305,22 @@ kbd {
 .scene-stats div { display: flex; justify-content: space-between; gap: 7px; align-items: baseline; font-size: 11px; color: var(--muted); }
 .scene-stats dd { color: #d8e0e9; font: 11px var(--mono); text-align: right; overflow-wrap: anywhere; }
 
-.statusbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 13px; border-top: 1px solid var(--line); background: #191e26; color: #a5b1c0; font-size: 11px; }
+.statusbar { display: flex; align-items: center; min-width: 0; gap: 8px; padding: 0 13px; border-top: 1px solid var(--line); background: #191e26; color: #a5b1c0; font-size: 11px; }
 .status-message, .status-data { display: flex; align-items: center; gap: 9px; }
-.status-message { min-width: 0; }
+.status-message { flex: 1; min-width: 0; }
 .status-message span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status-dot { width: 6px; height: 6px; background: #8cca9f; }
-.status-data { flex: none; height: 100%; gap: 12px; }
-#replay-progress { color: var(--accent-bright); white-space: nowrap; }
+.status-data { min-width: 0; height: 100%; gap: 12px; }
+#replay-progress, .coordinates { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#replay-progress { color: var(--accent-bright); }
 #replay-progress.recording { color: #ff9e97; }
 .coordinates { color: #c4ceda; font-size: 10px; }
-.work-layer, .edition, .status-mcp { border-left: 1px solid #333d4a; padding-left: 10px; white-space: nowrap; }
+.work-layer, .edition, .viewport-fps, .status-mcp { border-left: 1px solid #333d4a; padding-left: 10px; white-space: nowrap; }
 .work-layer { display: inline-flex; align-items: center; gap: 6px; }
 .work-layer svg { width: 13px; height: 13px; }
 .work-layer input { width: 50px; height: 22px; padding-left: 5px; font: 10px var(--mono); }
 .edition { font: 9px var(--mono); }
+.viewport-fps { flex: none; min-width: calc(7ch + 11px); font: 10px var(--mono); text-align: right; }
 .status-mcp { min-height: 22px; }
 .status-mcp:hover { color: var(--text); }
 .dialog {
@@ -420,6 +422,8 @@ kbd {
   .menu-trigger { padding: 0 7px; }
   .menu-trigger .chevron { display: none; }
   #export-menu-button { min-width: 0; padding: 0 8px; }
+  .statusbar { padding-inline: 8px; gap: 4px; }
+  .status-data { gap: 6px; }
 }
 
 /* DSH 侧栏：窄宽度下把方块库和检查器收成抽屉，把整行留给三维视图。 */

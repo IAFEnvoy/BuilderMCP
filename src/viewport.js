@@ -18,6 +18,7 @@ const MIN_CAMERA_DISTANCE = 0.75;
 const MAX_CAMERA_DISTANCE = 4_000_000;
 const CLICK_TOLERANCE = 5;
 const CHUNK_SIZE = 16;
+const FPS_SAMPLE_MS = 500;
 const chunkIndex = n => Math.floor(n / CHUNK_SIZE);
 const chunkKey = (x, y, z) => [chunkIndex(x), chunkIndex(y), chunkIndex(z)].join(',');
 
@@ -116,6 +117,9 @@ function showBox(object, box) {
 }
 
 export class Viewport {
+  #framesDrawn = 0;
+  #fpsTimer = null;
+
   constructor(host, build, catalog, callbacks) {
     this.host = host;
     this.build = build;
@@ -236,15 +240,35 @@ export class Viewport {
     this.nextFrame = requestAnimationFrame(now => {
       this.nextFrame = null;
       const changed = this.advanceTextures(now);
-      if (this.viewDirty) {
+      const viewDirty = this.viewDirty;
+      if (viewDirty) {
         this.viewDirty = false;
         if (this.samplePointer && !this.dragging) this.callbacks.hover?.(this.pick(...this.samplePointer));
         this.render();
       } else if (changed) {
         this.renderer.render(this.world, this.camera);
       }
+      if (viewDirty || changed) this.#countFrame();
       if (this.animatedTextures.size) this.requestFrame();
     });
+  }
+
+  #countFrame() {
+    if (!this.callbacks.fps) return;
+    this.#framesDrawn++;
+    if (this.#fpsTimer !== null) return;
+    let sampleStart = performance.now();
+    this.#fpsTimer = setInterval(() => {
+      const now = performance.now();
+      const frames = this.#framesDrawn;
+      this.#framesDrawn = 0;
+      if (!frames) {
+        clearInterval(this.#fpsTimer);
+        this.#fpsTimer = null;
+      }
+      this.callbacks.fps(Math.round(frames * 1000 / (now - sampleStart)));
+      sampleStart = now;
+    }, FPS_SAMPLE_MS);
   }
 
   advanceTextures(now) {

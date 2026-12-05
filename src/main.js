@@ -46,6 +46,7 @@ const toolButtons = document.querySelectorAll('[data-tool]');
 const recordButton = byId('record-edits');
 const replayButton = byId('replay-edits');
 const replayProgress = byId('replay-progress');
+const viewportFps = byId('viewport-fps');
 const playbackLocks = document.querySelectorAll('.library, .inspector, #work-layer, #tools, #frame, .viewbar [data-preset]');
 const projectionButtons = document.querySelectorAll('[data-projection]');
 const presetButtons = document.querySelectorAll('[data-preset]');
@@ -2159,6 +2160,10 @@ try {
   viewport = new Viewport(byId('viewport'), build, catalog, {
     click: clickScene,
     hover,
+    fps: rate => {
+      const label = `${rate} FPS`;
+      if (viewportFps.textContent !== label) viewportFps.textContent = label;
+    },
     orientation: quaternion => {
       if (compassOrientation?.equals(quaternion)) return;
       compassOrientation = quaternion.clone();
