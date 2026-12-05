@@ -117,8 +117,8 @@ function showBox(object, box) {
 }
 
 export class Viewport {
-  #framesDrawn = 0;
-  #fpsTimer = null;
+  #fpsFrames = 0;
+  #fpsSampleStart = null;
 
   constructor(host, build, catalog, callbacks) {
     this.host = host;
@@ -201,6 +201,9 @@ export class Viewport {
     });
     this.canvas.addEventListener('pointercancel', () => { this.pointerStart = null; });
 
+    if (callbacks.fps) {
+      host.ownerDocument.addEventListener('visibilitychange', () => { this.#fpsSampleStart = null; });
+    }
     this.resize();
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
@@ -240,35 +243,30 @@ export class Viewport {
     this.nextFrame = requestAnimationFrame(now => {
       this.nextFrame = null;
       const changed = this.advanceTextures(now);
-      const viewDirty = this.viewDirty;
-      if (viewDirty) {
+      if (this.viewDirty) {
         this.viewDirty = false;
         if (this.samplePointer && !this.dragging) this.callbacks.hover?.(this.pick(...this.samplePointer));
         this.render();
       } else if (changed) {
         this.renderer.render(this.world, this.camera);
       }
-      if (viewDirty || changed) this.#countFrame();
-      if (this.animatedTextures.size) this.requestFrame();
+      if (this.callbacks.fps) this.#sampleFps(now);
+      if (this.animatedTextures.size || this.callbacks.fps) this.requestFrame();
     });
   }
 
-  #countFrame() {
-    if (!this.callbacks.fps) return;
-    this.#framesDrawn++;
-    if (this.#fpsTimer !== null) return;
-    let sampleStart = performance.now();
-    this.#fpsTimer = setInterval(() => {
-      const now = performance.now();
-      const frames = this.#framesDrawn;
-      this.#framesDrawn = 0;
-      if (!frames) {
-        clearInterval(this.#fpsTimer);
-        this.#fpsTimer = null;
-      }
-      this.callbacks.fps(Math.round(frames * 1000 / (now - sampleStart)));
-      sampleStart = now;
-    }, FPS_SAMPLE_MS);
+  #sampleFps(now) {
+    if (this.#fpsSampleStart === null) {
+      this.#fpsSampleStart = now;
+      this.#fpsFrames = 0;
+      return;
+    }
+    this.#fpsFrames++;
+    const elapsed = now - this.#fpsSampleStart;
+    if (elapsed < FPS_SAMPLE_MS) return;
+    this.callbacks.fps(Math.round(this.#fpsFrames * 1000 / elapsed));
+    this.#fpsSampleStart = now;
+    this.#fpsFrames = 0;
   }
 
   advanceTextures(now) {
