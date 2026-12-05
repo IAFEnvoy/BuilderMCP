@@ -10,8 +10,9 @@ import Sortable from 'sortablejs';
 import './styles.css';
 import { blockEntityKind, defaultJigsaw, DYE_COLORS, MAX_BANNER_LAYERS } from './block-entities.js';
 import {
-  chooseStructureFiles, configureMcp, connectMcp, decodeBase64, desktop, fileHost, fileInfo, hosted, minecraftTranslations, PACK_ARCHIVE_FORMATS,
-  packsOnDisk, readBrowserStructureFile, readStructureFile, safeFilename, saveFile, saveReplayFile, saveStructureAs, saveStructureFile, structureFileInfo, STRUCTURE_FORMATS,
+  chooseStructureFiles, chooseStructureSavePath, configureMcp, connectMcp, decodeBase64, desktop, fileHost, fileInfo, hosted,
+  minecraftTranslations, PACK_ARCHIVE_FORMATS, packsOnDisk, readBrowserStructureFile, readStructureFile, safeFilename,
+  saveFile, saveReplayFile, saveStructureFile, structureFileInfo, STRUCTURE_FORMATS,
 } from './desktop.js';
 import { editorMcp } from './editor-mcp.js';
 import { bindHeaderMenus } from './header-menus.js';
@@ -34,6 +35,7 @@ const brushPopover = byId('brush-popover');
 const brushFields = byId('brush-properties');
 const modIdFilter = byId('block-mod-id');
 const unsavedDialog = byId('unsaved-dialog');
+const fileProgress = byId('file-progress');
 const settingsDialog = byId('app-settings-dialog');
 const settingsLanguage = byId('settings-language');
 const settingsVersion = byId('settings-minecraft-version');
@@ -1017,6 +1019,29 @@ async function projectAction(action) {
   finally { projectBusy = false; }
 }
 
+async function withFileProgress(title, action) {
+  byId('file-progress-title').textContent = title;
+  const report = async (name, stage) => {
+    byId('file-progress-name').textContent = name;
+    byId('file-progress-stage').textContent = stage;
+    if (!fileProgress.matches(':popover-open')) fileProgress.showPopover();
+    if (document.hidden) return;
+    // Give the browser a paint before synchronous IPC or scene preparation.
+    await new Promise(resolve => {
+      const frame = requestAnimationFrame(() => {
+        clearTimeout(timeout);
+        setTimeout(resolve, 0);
+      });
+      const timeout = setTimeout(() => {
+        cancelAnimationFrame(frame);
+        resolve();
+      }, 100);
+    });
+  };
+  try { return await action(report); }
+  finally { fileProgress.hidePopover(); }
+}
+
 function chooseUnsavedAction(operation, project) {
   headerMenus.close();
   byId('unsaved-message').textContent = `在${operation}前保存「${project.scene.name}」的修改？`;
@@ -1213,32 +1238,46 @@ function newProject(name, dataVersion = newProjectDataVersion(), replace = false
   return projectInfo();
 }
 
-async function openProjectTabs(sources) {
-  const opened = new Set();
-  const added = [];
-  const failed = [];
-  for (const source of sources) {
-    const path = typeof source === 'string' ? source : null;
-    try {
-      const existing = findOpenProject(path) ?? findOpenProject(path, added);
-      if (existing) { opened.add(existing); continue; }
-      const file = await (path ? readStructureFile(path) : readBrowserStructureFile(source));
-      const project = createProjectTab(file.project, { path: file.path, format: file.format });
-      added.push(project);
-      opened.add(project);
-    } catch (error) {
-      failed.push({ file: path ?? source.name, error: errorMessage(error) });
+async function readProjectTab(source, report, position = '') {
+  const path = typeof source === 'string' ? source : null;
+  const filename = path === null ? source.name : fileInfo(path).filename;
+  await report(filename, `读取结构${position}`);
+  const file = await (path === null ? readBrowserStructureFile(source) : readStructureFile(path));
+  await report(filename, `载入方块${position}`);
+  return createProjectTab(file.project, { path: file.path, format: file.format });
+}
+
+function openProjectTabs(sources) {
+  return withFileProgress('正在打开项目', async report => {
+    const opened = new Set();
+    const added = [];
+    const failed = [];
+    for (const [index, source] of sources.entries()) {
+      const path = typeof source === 'string' ? source : null;
+      try {
+        const existing = findOpenProject(path) ?? findOpenProject(path, added);
+        if (existing) { opened.add(existing); continue; }
+        const position = sources.length > 1 ? ` · ${index + 1} / ${sources.length}` : '';
+        const project = await readProjectTab(source, report, position);
+        added.push(project);
+        opened.add(project);
+      } catch (error) {
+        failed.push({ file: path ?? source.name, error: errorMessage(error) });
+      }
     }
-  }
-  if (opened.size) {
-    if (replacePlaceholder()) projectTabs.pop();
-    for (const project of added) projectTabs.push(project);
-    const first = opened.values().next().value;
-    if (first === activeProject) renderProjectTabs();
-    else activateProject(first);
-    status(`已打开 ${opened.size} 个项目${failed.length ? ` · ${failed.length} 个失败` : ''}`);
-  }
-  return { projects: [...opened].map(projectInfo), failed, active: projectInfo() };
+    if (opened.size) {
+      const first = opened.values().next().value;
+      if (first !== activeProject) {
+        await report(first.file.path ? fileInfo(first.file.path).filename : first.scene.name, '构建三维视图');
+      }
+      if (replacePlaceholder()) projectTabs.pop();
+      for (const project of added) projectTabs.push(project);
+      if (first === activeProject) renderProjectTabs();
+      else activateProject(first);
+      status(`已打开 ${opened.size} 个项目${failed.length ? ` · ${failed.length} 个失败` : ''}`);
+    }
+    return { projects: [...opened].map(projectInfo), failed, active: projectInfo() };
+  });
 }
 
 function openEditorProjects(choose) {
@@ -1258,17 +1297,22 @@ function openMcpProject({ path, paths, discard_unsaved }) {
     }
     structureFileInfo(path);
     if (discard_unsaved !== undefined && typeof discard_unsaved !== 'boolean') throw new Error('discard_unsaved must be a boolean.');
-    const existing = findOpenProject(path);
-    if (existing && (existing !== activeProject || !discard_unsaved)) {
-      activateProject(existing);
+    return withFileProgress('正在打开项目', async report => {
+      const filename = fileInfo(path).filename;
+      const existing = findOpenProject(path);
+      if (existing && (existing !== activeProject || !discard_unsaved)) {
+        if (existing !== activeProject) await report(filename, '构建三维视图');
+        activateProject(existing);
+        return projectInfo();
+      }
+      requireSavedProject(discard_unsaved);
+      const project = await readProjectTab(path, report);
+      await report(filename, '构建三维视图');
+      requireSavedProject(discard_unsaved);
+      appendProject(project, true);
+      status('已打开 .' + project.file.format + ' · ' + build.blocks.size.toLocaleString() + ' 个方块');
       return projectInfo();
-    }
-    requireSavedProject(discard_unsaved);
-    const file = await readStructureFile(path);
-    requireSavedProject(discard_unsaved);
-    appendProject(createProjectTab(file.project, { path: file.path, format: file.format }), true);
-    status('已打开 .' + file.format + ' · ' + build.blocks.size.toLocaleString() + ' 个方块');
-    return projectInfo();
+    });
   });
 }
 
@@ -1277,18 +1321,26 @@ function requireUnusedSavePath(path, project) {
   if (owner && owner !== project) throw new Error('目标文件已经在另一个项目标签中打开。');
 }
 
-async function writeProject(project, write) {
-  const revision = project.scene.revision;
-  const snapshot = project.scene.snapshot();
-  const saved = await write(snapshot);
-  if (!saved) return null;
-  const { path, format } = saved;
-  project.file = { path: fileHost ? path : null, format };
+function writeStructure(scene, path, format, overwrite, { preserveOrigin = true } = {}) {
+  return withFileProgress(preserveOrigin ? '正在保存项目' : '正在导出结构', async report => {
+    const filename = path ? fileInfo(path).filename : `${safeFilename(scene.name)}.${format}`;
+    await report(filename, '编码并写入文件');
+    if (!preserveOrigin && !scene.blocks.size) throw new Error('Place blocks in the scene before exporting.');
+    const revision = scene.revision;
+    const snapshot = scene.snapshot();
+    const saved = await saveStructureFile(snapshot, path, format, overwrite, { preserveOrigin });
+    return { saved, revision, blockCount: snapshot.blocks.length };
+  });
+}
+
+async function writeProject(project, path, format, overwrite) {
+  const { saved, revision, blockCount } = await writeStructure(project.scene, path, format, overwrite);
+  project.file = { path: fileHost ? saved.path : null, format: saved.format };
   project.savedRevision = revision;
   if (project === activeProject) updateScene();
   else updateProjectTab(project);
-  toast('已保存 .' + format);
-  return { ...saved, blockCount: snapshot.blocks.length };
+  toast('已保存 .' + saved.format);
+  return { ...saved, blockCount };
 }
 
 async function saveCurrentProject(asFormat, project = activeProject) {
@@ -1298,10 +1350,13 @@ async function saveCurrentProject(asFormat, project = activeProject) {
     return null;
   }
   headerMenus.close();
-  const path = asFormat ? null : project.file.path;
-  return writeProject(project, snapshot => path
-    ? saveStructureFile(snapshot, path, format, true)
-    : saveStructureAs(snapshot, safeFilename(snapshot.name), format, target => requireUnusedSavePath(target, project)));
+  let path = asFormat ? null : project.file.path;
+  if (desktop && !path) {
+    path = await chooseStructureSavePath(project.scene.name, format);
+    if (!path) return null;
+    requireUnusedSavePath(path, project);
+  }
+  return writeProject(project, path, format, true);
 }
 
 function saveProject(asFormat) {
@@ -1322,7 +1377,7 @@ function saveMcpProject({ path, format, overwrite }) {
     const target = path ?? currentPath;
     const replace = overwrite ?? (path === undefined && Boolean(target));
     requireUnusedSavePath(target, activeProject);
-    return writeProject(activeProject, project => saveStructureFile(project, target, selectedFormat, replace));
+    return writeProject(activeProject, target, selectedFormat, replace);
   });
 }
 
@@ -2213,6 +2268,10 @@ if (desktop || hosted) {
       }),
       openProject: openMcpProject,
       saveProject: saveMcpProject,
+      exportStructure: (scene, format) => projectAction(async () => {
+        const { saved } = await writeStructure(scene, null, format, false, { preserveOrigin: false });
+        return saved;
+      }),
       cameraInfo: () => viewport?.cameraInfo() ?? null,
       setCamera: (position, target, projection) => {
         if (!viewport) throw new Error('The viewport is unavailable.');

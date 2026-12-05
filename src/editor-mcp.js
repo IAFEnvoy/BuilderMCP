@@ -1,4 +1,3 @@
-import { saveStructureFile } from './desktop.js';
 import { boundsOf, boxBetween, inBox, point } from './scene.js';
 import { blockEntityOf } from './block-entities.js';
 import specification from './mcp-tools.json' with { type: 'json' };
@@ -87,10 +86,7 @@ export function editorMcp(activeScene, editor) {
       });
       return editor.renderBlockStates(entries, follow_camera);
     },
-    export_structure: ({ format }, scene) => {
-      if (!scene.blocks.size) throw new Error('Place blocks in the scene before exporting.');
-      return saveStructureFile(scene.snapshot(), null, format, false, { preserveOrigin: false });
-    },
+    export_structure: ({ format }, scene) => editor.exportStructure(scene, format),
   };
   return async (name, args) => {
     if (!Object.hasOwn(handlers, name)) throw new Error(`Unknown tool ${name}`);

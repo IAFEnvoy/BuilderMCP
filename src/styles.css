@@ -400,6 +400,49 @@ kbd {
 .file-drop-hint strong { font-size: 16px; }
 .file-drop-hint span { color: var(--muted); font: 12px var(--mono); }
 
+.file-progress {
+  position: fixed;
+  inset: 0;
+  width: min(350px, calc(100vw - 32px));
+  height: fit-content;
+  margin: auto;
+  padding: 16px;
+  border: 1px solid #444f5e;
+  border-radius: 10px;
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: 0 12px 36px #080b0f99;
+  pointer-events: none;
+}
+.file-progress:popover-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 13px;
+  animation: file-progress-enter 160ms ease-out both;
+}
+.file-progress-detail { display: grid; gap: 4px; }
+.file-progress-detail strong { font-size: 14px; font-weight: 650; }
+#file-progress-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11px var(--mono); }
+#file-progress-stage { color: var(--dim); font-size: 11px; }
+.file-progress-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid #514a40;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  will-change: transform;
+  animation: file-progress-spin 760ms linear infinite;
+}
+@keyframes file-progress-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes file-progress-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .file-progress:popover-open, .file-progress-spinner { animation: none; }
+}
+
 @media (max-width: 1200px) {
   .viewbar { column-gap: 6px; padding-inline: 6px; }
   .view-actions { gap: 1px; }

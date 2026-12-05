@@ -83,6 +83,12 @@ function chooseSavePath(name, extension) {
   return save({ defaultPath: `${name}.${extension}`, filters: [{ name: types[extension], extensions: [extension] }] });
 }
 
+export async function chooseStructureSavePath(name, format) {
+  const path = await chooseSavePath(safeFilename(name), format);
+  if (path && structureFileInfo(path).format !== format) throw new Error('文件扩展名需要与保存格式一致。');
+  return path;
+}
+
 function downloadFile(bytes, name, extension) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
@@ -115,14 +121,16 @@ export async function readStructureFile(path) {
 }
 
 export async function saveStructureFile(project, path, format, overwrite, { preserveOrigin = true } = {}) {
-  if (hosted) {
-    if (format === 'mcstructure') throw new Error('DSH 侧栏模式暂不支持基岩版 .mcstructure，请使用桌面版保存。');
-    const { encodeStructure } = await import('./structure.js');
-    const bytes = encodeStructure(project, format, { preserveOrigin, softwareVersion: __BUILDER_MCP_VERSION__ });
-    const saved = await writeHostFile(bytes, path ?? `${safeFilename(project.name ?? 'build')}.${format}`, overwrite);
-    return { path: saved.path, format, bytes: bytes.length };
+  if (desktop) return invoke('save_structure_file', { path, format, overwrite, preserveOrigin, project });
+  if (hosted && format === 'mcstructure') throw new Error('DSH 侧栏模式暂不支持基岩版 .mcstructure，请使用桌面版保存。');
+  const { encodeStructure } = await import('./structure.js');
+  const bytes = encodeStructure(project, format, { preserveOrigin, softwareVersion: __BUILDER_MCP_VERSION__ });
+  const name = safeFilename(project.name ?? 'build');
+  if (!hosted) {
+    return { path: downloadFile(bytes, name, format), format, bytes: bytes.length };
   }
-  return invoke('save_structure_file', { path, format, overwrite, preserveOrigin, project });
+  const saved = await writeHostFile(bytes, path ?? `${name}.${format}`, overwrite);
+  return { path: saved.path, format, bytes: bytes.length };
 }
 
 export async function saveReplayFile(buffer, path, overwrite) {
@@ -132,21 +140,6 @@ export async function saveReplayFile(buffer, path, overwrite) {
     return { path: saved.path, bytes: data.length };
   }
   return invoke('save_replay_file', { path, overwrite, data: encodeBase64(new Uint8Array(buffer)) });
-}
-
-export async function saveStructureAs(project, name, format, checkPath) {
-  if (desktop) {
-    const path = await chooseSavePath(name, format);
-    if (!path) return null;
-    if (structureFileInfo(path).format !== format) throw new Error('文件扩展名需要与保存格式一致。');
-    checkPath?.(path);
-    return saveStructureFile(project, path, format, true);
-  }
-  if (hosted) return saveStructureFile(project, safeFilename(name) + '.' + format, format, true);
-  const { encodeStructure } = await import('./structure.js');
-  const bytes = encodeStructure(project, format, { preserveOrigin: true, softwareVersion: __BUILDER_MCP_VERSION__ });
-  const path = downloadFile(bytes, name, format);
-  return { path, format, bytes: bytes.length };
 }
 
 export const packsOnDisk = hosted ? browserPacks : {
