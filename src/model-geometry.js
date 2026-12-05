@@ -164,11 +164,12 @@ export function modelOcclusion(catalog, part, connectedFaces = []) {
   const cullFaces = new Map();
   const occluders = [];
   const epsilon = 1e-6;
+  const faceOffset = 0.01 / 16;
   let cullMask = 0;
   let hasUnculledFaces = false;
   for (const [index, element] of part.model.elements.entries()) {
     const { from, to } = element ?? {};
-    if (!validBounds(element) || from.some((n, axis) => n >= to[axis])) {
+    if (!validBounds(element) || from.some((n, axis) => n > to[axis])) {
       hasUnculledFaces = true;
       continue;
     }
@@ -188,11 +189,11 @@ export function modelOcclusion(catalog, part, connectedFaces = []) {
     const b = toCell(to);
     const lo = a.clone().min(b).toArray();
     const hi = a.max(b).toArray();
-    if (directions.some(direction => !direction) || lo.some((n, axis) =>
-      n < -epsilon || hi[axis] > 1 + epsilon || hi[axis] - n < epsilon)) {
+    if (directions.some(direction => !direction) || lo.some((n, axis) => n < -faceOffset || hi[axis] > 1 + faceOffset)) {
       hasUnculledFaces = true;
       continue;
     }
+    const solidBounds = lo.every((n, axis) => n >= -epsilon && hi[axis] <= 1 + epsilon && hi[axis] - n >= epsilon);
     let covers = 0;
     for (const [faceIndex, direction] of faces.entries()) {
       const face = element.faces?.[direction];
@@ -200,14 +201,15 @@ export function modelOcclusion(catalog, part, connectedFaces = []) {
       const { bit, offset } = directions[faceIndex];
       const axis = offset.findIndex(Boolean);
       const side = offset[axis] > 0 ? 1 : 0;
-      const boundary = Math.abs((side ? hi : lo)[axis] - side) < epsilon;
-      if (boundary && (face.cullface === direction || part.placeholder)) {
+      // Overlay quads may have a small offset to avoid depth fighting with the base face.
+      const distance = Math.abs((side ? hi : lo)[axis] - side);
+      if (distance < faceOffset && (face.cullface === direction || part.placeholder)) {
         cullMask |= bit;
         cullFaces.set(index * faces.length + faceIndex, bit);
       } else {
         hasUnculledFaces = true;
       }
-      if (boundary && lo.every((n, tangent) => tangent === axis || n < epsilon && hi[tangent] > 1 - epsilon)) covers |= bit;
+      if (solidBounds && distance < epsilon && lo.every((n, tangent) => tangent === axis || n < epsilon && hi[tangent] > 1 - epsilon)) covers |= bit;
     }
     // A closed box with opaque sides can hide neighbors along its full cell boundaries.
     if (covers && faces.every(direction => element.faces?.[direction])) {

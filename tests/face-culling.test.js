@@ -70,3 +70,15 @@ test('removing a block at a chunk boundary rebuilds both sides after updating th
   Viewport.prototype.updateBlocks.call(view, new Map([[key, { before: block, after: null }]]), 'after');
   assert.deepEqual(rebuilt, ['-1,0,0', '0,0,0']);
 });
+
+test('a model can cull its slightly offset overlay without the overlay occluding neighbors', () => {
+  const north = bit([0, 0, -1]);
+  const overlay = box([0, 0, -0.002], [16, 16, -0.002], ['north']);
+  const result = modelOcclusion(catalog, part(overlay));
+  assert.equal(result.cullMask, north);
+  assert.equal(result.hasUnculledFaces, false);
+  assert.deepEqual(result.occluders, []);
+
+  overlay.from[2] = overlay.to[2] = -1;
+  assert.equal(modelOcclusion(catalog, part(overlay)).cullMask, 0);
+});

@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { boxBetween, boundsOf, cellKey, MAX_COORDINATE } from './scene.js';
 import { applyTexture, buildGeometry, connectedModelFaces, faceNeighbors, materialKey, modelOcclusion, tintFor } from './model-geometry.js';
 import { connectFaces } from './connected-textures.js';
+import { BlockTextureArrays, CHUNK_SIZE, mergeChunkMesh } from './chunk-mesh.js';
 import { createTexturePlayer } from './texture-animation.js';
 
 const Y_UP = new THREE.Vector3(0, 1, 0);
@@ -17,7 +18,6 @@ const HALF_FOV_TANGENT = Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
 const MIN_CAMERA_DISTANCE = 0.75;
 const MAX_CAMERA_DISTANCE = 4_000_000;
 const CLICK_TOLERANCE = 5;
-const CHUNK_SIZE = 16;
 const FPS_SAMPLE_MS = 500;
 const chunkIndex = n => Math.floor(n / CHUNK_SIZE);
 const chunkKey = (x, y, z) => [chunkIndex(x), chunkIndex(y), chunkIndex(z)].join(',');
@@ -159,9 +159,10 @@ export class Viewport {
     this.views = new Map();
     this.models = new Map();
     this.modelSurfaces = new Map();
-    this.occlusionUpdates = new Set();
+    this.textureUpdates = new Set();
     this.materials = new Map();
     this.textures = new Map();
+    this.textureArrays = new BlockTextureArrays(this.renderer);
     this.animatedTextures = new Set();
     this.markers = new Set();
     this.markerRotation = new THREE.Quaternion(0, 0, 0, 0);
@@ -243,9 +244,9 @@ export class Viewport {
     if (this.nextFrame) return;
     this.nextFrame = requestAnimationFrame(now => {
       this.nextFrame = null;
-      if (this.occlusionUpdates.size) {
+      if (this.textureUpdates.size) {
         const deadline = performance.now() + 8;
-        for (const chunk of this.occlusionUpdates) {
+        for (const chunk of this.textureUpdates) {
           this.rebuildChunk(chunk);
           if (performance.now() >= deadline) break;
         }
@@ -260,7 +261,7 @@ export class Viewport {
         this.renderer.render(this.world, this.camera);
       }
       if (this.callbacks.fps) this.#sampleFps(now);
-      if (this.animatedTextures.size || this.occlusionUpdates.size || this.callbacks.fps) this.requestFrame();
+      if (this.animatedTextures.size || this.textureUpdates.size || this.callbacks.fps) this.requestFrame();
     });
   }
 
@@ -282,9 +283,10 @@ export class Viewport {
     if (!this.animatedTextures.size) return false;
     const tick = this.catalog.animationTick(now);
     let changed = false;
-    for (const { texture, player } of this.animatedTextures) {
+    for (const { texture, player, layer } of this.animatedTextures) {
       if (player.update(tick)) {
-        texture.needsUpdate = true;
+        if (texture.image) texture.needsUpdate = true;
+        if (layer) this.textureArrays.update(layer, player.pixels);
         changed = true;
       }
     }
@@ -322,8 +324,9 @@ export class Viewport {
     this.catalog = catalog;
     this.clearViews();
     for (const geometries of this.models.values()) for (const { geometry } of geometries) geometry.dispose();
-    for (const { material } of this.materials.values()) material.dispose();
+    for (const material of this.materials.values()) material.dispose();
     for (const { texture } of this.textures.values()) texture.dispose();
+    this.textureArrays.dispose();
     this.models.clear();
     this.modelSurfaces.clear();
     this.materials.clear();
@@ -391,15 +394,16 @@ export class Viewport {
   clearViews() {
     for (const view of this.views.values()) this.disposeView(view);
     this.views.clear();
-    this.occlusionUpdates.clear();
+    this.textureUpdates.clear();
     for (const source of this.textures.values()) source.waitingChunks?.clear();
   }
 
   disposeView(view) {
     for (const mesh of view.children) {
       this.markers.delete(mesh);
-      const source = mesh.userData.textureSource;
-      if (--source.users === 0) this.animatedTextures.delete(source);
+      for (const source of mesh.userData.textureSources) {
+        if (--source.users === 0) this.animatedTextures.delete(source);
+      }
       if (mesh.userData.ownsGeometry) mesh.geometry.dispose();
       mesh.dispose();
     }
@@ -429,13 +433,14 @@ export class Viewport {
   }
 
   rebuildChunk(key) {
-    this.occlusionUpdates.delete(key);
+    this.textureUpdates.delete(key);
     const old = this.views.get(key);
     if (old) { this.disposeView(old); this.views.delete(key); }
     const blocks = this.chunks.get(key);
     if (!blocks?.size) { this.chunks.delete(key); return; }
     const batches = new Map();
-    const [minX, minY, minZ] = key.split(',').map(cell => Number(cell) * CHUNK_SIZE);
+    const origin = key.split(',').map(cell => Number(cell) * CHUNK_SIZE);
+    const [minX, minY, minZ] = origin;
     const blockAt = (x, y, z) => {
       const sameChunk = x >= minX && x < minX + CHUNK_SIZE && y >= minY && y < minY + CHUNK_SIZE && z >= minZ && z < minZ + CHUNK_SIZE;
       return (sameChunk ? blocks : this.chunks.get(chunkKey(x, y, z)))?.get(`${x},${y},${z}`);
@@ -504,6 +509,22 @@ export class Viewport {
       }
     }
     const view = new THREE.Group();
+    const merged = new Map();
+    const matrix = new THREE.Matrix4();
+    let hasMarkers = false;
+    const addInstances = (batch, cells, source, ownsGeometry, marker) => {
+      const mesh = new THREE.InstancedMesh(batch.geometry, this.material(batch, source), cells.length);
+      cells.forEach((pos, index) => mesh.setMatrixAt(index, matrix.makeTranslation(...pos)));
+      mesh.userData.cells = cells;
+      mesh.userData.textureSources = [source];
+      mesh.userData.ownsGeometry = ownsGeometry;
+      if (marker) {
+        hasMarkers = true;
+        this.markers.add(mesh);
+        this.markerRotation.set(0, 0, 0, 0);
+      }
+      view.add(mesh);
+    };
     for (const [id, { part, tint, connection, hiddenMask, surfaces, cells }] of batches) {
       const ownsGeometry = Boolean(connection || part.fluid);
       let geometries = this.models.get(id);
@@ -515,44 +536,64 @@ export class Viewport {
         geometries = buildGeometry(this.catalog, part, tint, false, patches);
         if (!ownsGeometry) this.models.set(id, geometries);
       }
-      const matrix = new THREE.Matrix4();
       for (const batch of geometries) {
-        const { material, source } = this.material(batch);
-        source.users++;
-        if (source.player) this.animatedTextures.add(source);
-        const mesh = new THREE.InstancedMesh(batch.geometry, material, cells.length);
-        cells.forEach((pos, index) => mesh.setMatrixAt(index, matrix.makeTranslation(...pos)));
-        mesh.userData.cells = cells;
-        mesh.userData.textureSource = source;
-        mesh.userData.ownsGeometry = ownsGeometry;
-        if (part.marker) {
-          this.markers.add(mesh);
-          this.markerRotation.set(0, 0, 0, 0);
+        const source = this.textureSource(batch.texture);
+        if (!source.image) {
+          source.waitingChunks.add(key);
+          if (ownsGeometry) batch.geometry.dispose();
+          continue;
         }
-        view.add(mesh);
+        if (!part.marker && !batch.doubleSided && !batch.forceTranslucent && !source.image.translucent) {
+          if (source.layer === undefined) {
+            source.layer = this.textureArrays.add(source.player?.image ?? source.image.image, source.texture.generateMipmaps, source.player?.pixels);
+          }
+          if (source.layer) {
+            const { page } = source.layer;
+            if (!merged.has(page)) merged.set(page, []);
+            merged.get(page).push({ ...batch, cells, source, ownsGeometry });
+            continue;
+          }
+        }
+        addInstances(batch, cells, source, ownsGeometry, part.marker);
       }
     }
+    for (const [page, entries] of merged) {
+      if (entries.length === 1) {
+        const [entry] = entries;
+        addInstances(entry, entry.cells, entry.source, entry.ownsGeometry, false);
+        continue;
+      }
+      view.add(mergeChunkMesh(entries, page.material, origin));
+      for (const { geometry, ownsGeometry } of entries) if (ownsGeometry) geometry.dispose();
+    }
     if (view.children.length) {
+      for (const mesh of view.children) {
+        for (const source of mesh.userData.textureSources) {
+          source.users++;
+          if (source.player) this.animatedTextures.add(source);
+        }
+      }
       this.views.set(key, view);
       this.group.add(view);
+      view.updateMatrixWorld(true);
+      view.userData.bounds = new THREE.Box3().setFromObject(view);
+      if (hasMarkers) {
+        // The billboard can rotate anywhere inside its block cell.
+        view.userData.bounds.expandByPoint(new THREE.Vector3(...origin));
+        view.userData.bounds.expandByPoint(new THREE.Vector3(minX + CHUNK_SIZE, minY + CHUNK_SIZE, minZ + CHUNK_SIZE));
+      }
     }
   }
 
-  material(batch) {
+  material(batch, source) {
     const key = materialKey(batch);
     if (this.materials.has(key)) return this.materials.get(key);
-    const source = this.textureSource(batch.texture);
-    const material = new THREE.MeshBasicMaterial({ visible: false, vertexColors: true });
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true });
     const { forceTranslucent, doubleSided } = batch;
-    const entry = { material, source, texture: source.texture, forceTranslucent, doubleSided };
-    entry.ready = source.ready.then(image => {
-      if (!image || this.materials.get(key) !== entry) return;
-      applyTexture(entry, { ...image, image: source.player?.image ?? image.image });
-      material.visible = true;
-      if (source.users) this.invalidate();
-    });
-    this.materials.set(key, entry);
-    return entry;
+    applyTexture({ material, texture: source.texture, forceTranslucent, doubleSided },
+      { ...source.image, image: source.player?.image ?? source.image.image });
+    this.materials.set(key, material);
+    return material;
   }
 
   textureSource(key) {
@@ -565,14 +606,13 @@ export class Viewport {
     texture.generateMipmaps = !atlas;
     texture.minFilter = atlas ? THREE.NearestFilter : THREE.NearestMipmapLinearFilter;
     texture.anisotropy = Math.min(this.renderer.capabilities.getMaxAnisotropy(), 4);
-    const source = { texture, users: 0, player: null, opaque: false, waitingChunks: new Set() };
+    const source = { texture, users: 0, player: null, image: null, opaque: false, waitingChunks: new Set() };
     source.ready = catalog.textureImage(key).then(image => {
       if (this.textures.get(key) !== source) return null;
+      source.image = image;
       source.opaque = image.opaque === true || image.missing === true;
-      if (source.opaque) {
-        for (const chunk of source.waitingChunks) this.occlusionUpdates.add(chunk);
-        if (source.waitingChunks.size) this.requestFrame();
-      }
+      for (const chunk of source.waitingChunks) this.textureUpdates.add(chunk);
+      if (source.waitingChunks.size) this.requestFrame();
       source.waitingChunks = null;
       if (image.animation) {
         source.player = createTexturePlayer(image.animation);
@@ -583,6 +623,15 @@ export class Viewport {
     });
     this.textures.set(key, source);
     return source;
+  }
+
+  async finishChunkUpdates() {
+    while (true) {
+      const loading = [...this.textures.values()].filter(source => source.waitingChunks?.size);
+      if (!loading.length && !this.textureUpdates.size) return;
+      await Promise.all(loading.map(source => source.ready));
+      for (const chunk of this.textureUpdates) this.rebuildChunk(chunk);
+    }
   }
 
   updateSelection() {
@@ -681,11 +730,30 @@ export class Viewport {
     const cursor = new THREE.Vector2((x - rect.left) / rect.width * 2 - 1, -(y - rect.top) / rect.height * 2 + 1);
     this.camera.updateMatrixWorld();
     this.updateMarkers();
-    this.group.updateMatrixWorld();
     this.raycaster.setFromCamera(cursor, this.camera);
-    const hit = this.raycaster.intersectObject(this.group, true).find(({ object }) => object.material.visible);
+    const { ray } = this.raycaster;
+    const point = new THREE.Vector3();
+    const candidates = [];
+    for (const view of this.views.values()) {
+      const bounds = view.userData.bounds;
+      if (!ray.intersectBox(bounds, point)) continue;
+      candidates.push({ view, distance: bounds.containsPoint(ray.origin) ? 0 : ray.origin.distanceToSquared(point) });
+    }
+    candidates.sort((a, b) => a.distance - b.distance);
+    let hit;
+    for (const { view, distance } of candidates) {
+      if (hit && distance > hit.distance ** 2) break;
+      const first = this.raycaster.intersectObjects(view.children, false)[0];
+      if (first && (!hit || first.distance < hit.distance)) hit = first;
+    }
     if (hit) {
-      const cell = hit.object.userData.cells[hit.instanceId];
+      const { cells, cellOrigin, faceCells } = hit.object.userData;
+      const local = faceCells?.[hit.faceIndex];
+      const cell = cells ? cells[hit.instanceId] : [
+        cellOrigin[0] + local % CHUNK_SIZE,
+        cellOrigin[1] + Math.floor(local / CHUNK_SIZE ** 2),
+        cellOrigin[2] + Math.floor(local / CHUNK_SIZE) % CHUNK_SIZE,
+      ];
       const normal = (this.markers.has(hit.object)
         ? hit.face.normal.clone().applyQuaternion(this.camera.quaternion)
         : hit.face.normal).toArray();
@@ -807,7 +875,7 @@ export class Viewport {
 
   async capture(maxWidth = 1440, { transparent = false } = {}) {
     if (!Number.isInteger(maxWidth) || maxWidth < 256 || maxWidth > 1920) throw new Error('截图宽度需要是 256 至 1920 的整数。');
-    await Promise.all([...this.materials.values()].map(({ ready }) => ready));
+    await this.finishChunkUpdates();
     this.advanceTextures();
     if (transparent) return this.captureBuilding(maxWidth);
     this.hoverOutline.visible = false;
@@ -850,7 +918,7 @@ export class Viewport {
     const camera = this.camera.clone();
     const start = performance.now();
     const draw = async (elapsed, signal) => {
-      await Promise.all([...this.materials.values()].map(({ ready }) => ready));
+      await this.finishChunkUpdates();
       signal.throwIfAborted();
       this.advanceTextures(start + elapsed);
       this.drawBuilding(canvas, camera, '#202934');

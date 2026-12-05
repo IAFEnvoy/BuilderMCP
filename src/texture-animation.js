@@ -158,6 +158,7 @@ export function createTexturePlayer(timeline) {
   let previous;
   return {
     image: context.canvas,
+    pixels,
     update(tick) {
       if (tick === lastTick) return false;
       lastTick = tick;
