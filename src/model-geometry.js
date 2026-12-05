@@ -12,6 +12,9 @@ const corners = {
 const faces = Object.keys(corners);
 const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const normals = { down: [0, -1, 0], up: [0, 1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0] };
+export const faceNeighbors = faces.map((face, index) => ({
+  offset: normals[face], bit: 1 << index, opposite: 1 << (index ^ 1),
+}));
 const faceAxes = Object.fromEntries(faces.map(face => {
   const [topLeft, bottomLeft, , topRight] = corners[face].map(vertex => new THREE.Vector3(...vertex));
   return [face, { right: topRight.sub(topLeft), up: topLeft.clone().sub(bottomLeft) }];
@@ -27,6 +30,10 @@ const radians = Math.PI / 180;
 const missingMaterial = { texture: Symbol('missing texture'), forceTranslucent: false };
 
 const numericVec = (value, size) => Array.isArray(value) && value.length === size && value.every(Number.isFinite);
+function validBounds(element) {
+  const { from, to } = element ?? {};
+  return numericVec(from, 3) && numericVec(to, 3) && [...from, ...to].every(value => Math.abs(value) <= 512);
+}
 
 function defaultUv(direction, [x0, y0, z0], [x1, y1, z1]) {
   switch (direction) {
@@ -90,10 +97,10 @@ function faceUvs(face, direction, from, to, uvTransform) {
   });
 }
 
-function cardinal(vector) {
+function cardinal(vector, tolerance = 0.001) {
   const values = vector.toArray();
   const snapped = values.map(Math.round);
-  return snapped.every((n, i) => Math.abs(n - values[i]) < 0.001) && snapped.reduce((sum, n) => sum + Math.abs(n), 0) === 1 ? snapped : null;
+  return snapped.every((n, i) => Math.abs(n - values[i]) < tolerance) && snapped.reduce((sum, n) => sum + Math.abs(n), 0) === 1 ? snapped : null;
 }
 
 export function connectedModelFaces(catalog, part) {
@@ -143,6 +150,75 @@ export function tintFor(name) {
   if (/water|cauldron/.test(name)) return water;
   if (/grass|fern|sugar_cane|lily_pad/.test(name)) return grass;
   return white;
+}
+
+function faceMaterial(catalog, model, face, sheet) {
+  const resolved = catalog.textureMaterial(model, face.texture);
+  if (sheet) return { ...resolved, texture: sheet.texture };
+  return catalog.textures.has(resolved?.texture) ? resolved : missingMaterial;
+}
+
+export function modelOcclusion(catalog, part, connectedFaces = []) {
+  const rotation = modelRotation(part);
+  const sheets = new Map(connectedFaces.filter(face => face.sheet).map(face => [face.key, face.sheet]));
+  const cullFaces = new Map();
+  const occluders = [];
+  const epsilon = 1e-6;
+  let cullMask = 0;
+  let hasUnculledFaces = false;
+  for (const [index, element] of part.model.elements.entries()) {
+    const { from, to } = element ?? {};
+    if (!validBounds(element) || from.some((n, axis) => n >= to[axis])) {
+      hasUnculledFaces = true;
+      continue;
+    }
+    const transform = elementTransform(element.rotation);
+    const directions = faces.map(direction => {
+      const normal = new THREE.Vector3(...normals[direction]);
+      if (transform) normal.transformDirection(transform);
+      const snapped = cardinal(normal.applyQuaternion(rotation), epsilon);
+      return faceNeighbors.find(neighbor => neighbor.offset.every((n, axis) => n === snapped?.[axis]));
+    });
+    const toCell = point => {
+      const vector = new THREE.Vector3(...point);
+      if (transform) vector.applyMatrix4(transform);
+      return vector.sub(center).applyQuaternion(rotation).add(center).multiplyScalar(1 / 16);
+    };
+    const a = toCell(from);
+    const b = toCell(to);
+    const lo = a.clone().min(b).toArray();
+    const hi = a.max(b).toArray();
+    if (directions.some(direction => !direction) || lo.some((n, axis) =>
+      n < -epsilon || hi[axis] > 1 + epsilon || hi[axis] - n < epsilon)) {
+      hasUnculledFaces = true;
+      continue;
+    }
+    let covers = 0;
+    for (const [faceIndex, direction] of faces.entries()) {
+      const face = element.faces?.[direction];
+      if (!face) continue;
+      const { bit, offset } = directions[faceIndex];
+      const axis = offset.findIndex(Boolean);
+      const side = offset[axis] > 0 ? 1 : 0;
+      const boundary = Math.abs((side ? hi : lo)[axis] - side) < epsilon;
+      if (boundary && (face.cullface === direction || part.placeholder)) {
+        cullMask |= bit;
+        cullFaces.set(index * faces.length + faceIndex, bit);
+      } else {
+        hasUnculledFaces = true;
+      }
+      if (boundary && lo.every((n, tangent) => tangent === axis || n < epsilon && hi[tangent] > 1 - epsilon)) covers |= bit;
+    }
+    // A closed box with opaque sides can hide neighbors along its full cell boundaries.
+    if (covers && faces.every(direction => element.faces?.[direction])) {
+      const materials = faces.map((direction, i) =>
+        faceMaterial(catalog, part.model, element.faces[direction], sheets.get(index * faces.length + i)));
+      if (materials.every(material => !material.forceTranslucent)) {
+        occluders.push({ mask: covers, textures: new Set(materials.map(material => material.texture)) });
+      }
+    }
+  }
+  return { cullFaces, cullMask, hasUnculledFaces, occluders };
 }
 
 export function fluidOcclusion(catalog, name, parts) {
@@ -255,18 +331,15 @@ export function buildGeometry(catalog, part, tint = white, flatLight = false, pa
   const uvTransforms = uvlock ? Object.fromEntries(faces.map(face => [face, lockUv(face, rotation)])) : {};
   const batches = new Map();
   for (const [elementIndex, element] of model.elements.entries()) {
-    if (!numericVec(element?.from, 3) || !numericVec(element?.to, 3)) continue;
+    if (!validBounds(element)) continue;
     const { from, to } = element;
-    if ([...from, ...to].some(value => Math.abs(value) > 512)) continue;
     const transform = elementTransform(element.rotation);
     for (const [faceIndex, direction] of faces.entries()) {
       const face = element.faces?.[direction];
       if (!face) continue;
       const patch = patches?.get(elementIndex * faces.length + faceIndex);
       if (patch === false) continue;
-      const resolved = catalog.textureMaterial(model, face.texture);
-      const material = patch ? { ...resolved, texture: patch.sheet.texture }
-        : catalog.textures.has(resolved?.texture) ? resolved : missingMaterial;
+      const material = faceMaterial(catalog, model, face, patch?.sheet);
       const batch = geometryBatch(batches, material);
       const start = batch.position.length / 3;
       const vertices = corners[direction].map(bits => {

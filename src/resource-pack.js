@@ -15,6 +15,7 @@ const MAX_EXPANDED_BYTES = 384 * 1024 * 1024;
 const preferred = ['north', 'y', 'bottom', 'straight', 'false', 'single', 'none', '0'];
 const missingBlockPart = {
   key: 'missing-block',
+  placeholder: true,
   model: {
     textures: {},
     elements: [{

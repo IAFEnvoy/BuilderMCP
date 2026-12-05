@@ -72,14 +72,19 @@ function frameOffset(sheet, timeline, index) {
   return (y * sheet.width + x) * 4;
 }
 
-function partialAlpha({ data }) {
-  for (let a = 3; a < data.length; a += 4) if (data[a] > 0 && data[a] < 255) return true;
-  return false;
+function textureAlpha({ data }) {
+  let opaque = true;
+  for (let a = 3; a < data.length; a += 4) {
+    if (data[a] === 255) continue;
+    if (data[a] > 0) return { opaque: false, translucent: true };
+    opaque = false;
+  }
+  return { opaque, translucent: false };
 }
 
-function animatedTranslucency(sheet, timeline) {
+function animatedTranslucency(sheet, timeline, atlasTranslucent) {
   const { frames, frameCount, frameTime, width, height, interpolate } = timeline;
-  if (!frames && (!interpolate || frameTime === 1)) return partialAlpha(sheet);
+  if (!frames && (!interpolate || frameTime === 1)) return atlasTranslucent;
   const { data } = sheet;
   const stride = sheet.width * 4;
   const isTranslucent = (index, next) => {
@@ -127,13 +132,17 @@ export async function decodeTexture(bytes, metadata) {
     context.drawImage(bitmap, (frame % columns) * frameWidth, Math.floor(frame / columns) * frameHeight,
       frameWidth, frameHeight, 0, 0, frameWidth, frameHeight);
     const image = context.canvas;
-    if (!timeline?.animated) return { image, translucent: partialAlpha(context.getImageData(0, 0, frameWidth, frameHeight)) };
+    if (!timeline?.animated) return { image, ...textureAlpha(context.getImageData(0, 0, frameWidth, frameHeight)) };
 
     const atlas = canvasContext(width, height);
     atlas.drawImage(bitmap, 0, 0);
     const sheet = atlas.getImageData(0, 0, width, height);
     atlas.canvas.width = 0;
-    return { image, translucent: animatedTranslucency(sheet, timeline), animation: { ...timeline, sheet } };
+    const { opaque, translucent } = textureAlpha(sheet);
+    return {
+      image, opaque, translucent: !opaque && animatedTranslucency(sheet, timeline, translucent),
+      animation: { ...timeline, sheet },
+    };
   } finally { bitmap.close(); }
 }
 
