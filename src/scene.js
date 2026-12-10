@@ -1,5 +1,6 @@
 import { dataVersionFor } from './minecraft-versions.js';
-import { blockEntityOf } from './block-entities.js';
+import { blockEntityOf, readBlockEntity } from './block-entities.js';
+import { editableNbt, toPlainNbt, updateStructuredNbt } from './raw-nbt.js';
 
 export const DEFAULT_DATA_VERSION = dataVersionFor('1.21.1');
 export const JAVA_STRUCTURE_FORMATS = ['nbt', 'litematic'];
@@ -70,7 +71,7 @@ export function boundsOf(blocks) {
 
 export const inBox = (pos, { min, max }) => pos.every((n, i) => n >= min[i] && n <= max[i]);
 
-function rotateState(state, turns) {
+export function rotateState(state, turns) {
   if (!state.properties || !turns) return state;
   const rotate = value => {
     const index = horizontal.indexOf(value);
@@ -134,7 +135,7 @@ export class BuildScene {
     for (const input of blocks) {
       const pos = [...point(input?.pos)];
       const state = stateOf(input?.state);
-      if (!isAir(state.name)) loaded.set(cellKey(pos), placedBlock(pos, state, blockEntityOf(state, input.blockEntity)));
+      if (!isAir(state.name)) loaded.set(cellKey(pos), placedBlock(pos, state, blockEntityOf(state, input.blockEntity), input.rawNbt));
     }
     this.blocks = loaded;
     Object.assign(this, metadata);
@@ -166,28 +167,28 @@ export class BuildScene {
     return this.select(keys);
   }
 
-  copySelection() {
+  copySelection(clipboard = this.#clipboard) {
     const selected = this.selected;
     const bounds = boundsOf(selected);
     if (!bounds) throw new Error('请先选择要复制的方块。');
 
     const blocks = structuredClone(selected);
     for (const block of blocks) block.pos = block.pos.map((n, axis) => n - bounds.min[axis]);
-    this.#clipboard.selection = { blocks, size: bounds.size };
-    return { count: blocks.length, size: this.clipboardSize };
+    clipboard.selection = { blocks, size: bounds.size };
+    return { count: blocks.length, size: bounds.size.slice() };
   }
 
-  pasteSelection(origin) {
-    const selection = this.#clipboard.selection;
+  pasteSelection(origin, clipboard = this.#clipboard) {
+    const selection = clipboard.selection;
     if (!selection) throw new Error('请先复制选区。');
     const { blocks, size } = selection;
     const target = point(origin, '粘贴原点');
     point(target.map((n, axis) => n + size[axis] - 1), '粘贴末端');
 
     const updates = new Map();
-    for (const { pos: offset, state, blockEntity } of blocks) {
+    for (const { pos: offset, state, blockEntity, rawNbt } of blocks) {
       const pos = target.map((n, axis) => n + offset[axis]);
-      updates.set(cellKey(pos), placedBlock(pos, state, blockEntity));
+      updates.set(cellKey(pos), placedBlock(pos, state, blockEntity, rawNbt));
     }
     const changes = this.apply(updates, updates.keys());
     if (!changes) this.select(updates.keys());
@@ -212,11 +213,24 @@ export class BuildScene {
         continue;
       }
       const before = updates.has(key) ? updates.get(key) : this.blocks.get(key);
-      const entity = Object.hasOwn(input, 'blockEntity') ? blockEntityOf(state, input.blockEntity)
-        : before?.state.name === state.name ? before.blockEntity : undefined;
-      updates.set(key, placedBlock(pos, state, entity));
+      const previous = before?.state.name === state.name ? before : null;
+      const editingEntity = Object.hasOwn(input, 'blockEntity');
+      const entity = editingEntity ? blockEntityOf(state, input.blockEntity) : previous?.blockEntity;
+      const raw = editingEntity && previous?.rawNbt
+        ? updateStructuredNbt(state, previous.rawNbt, entity, this.dataVersion) : previous?.rawNbt;
+      updates.set(key, placedBlock(pos, state, entity, raw));
     }
     return this.apply(updates, selection);
+  }
+
+  setRawBlockNbt(pos, tags, edition) {
+    const key = cellKey(point(pos));
+    const block = this.blocks.get(key);
+    if (!block) throw new Error('此坐标没有可编辑的方块。');
+    if (edition !== 'java' && edition !== 'bedrock') throw new Error('未知的 NBT 版本。');
+    const raw = tags === null ? undefined : { edition, tags: editableNbt(tags) };
+    const entity = raw?.edition === 'java' ? readBlockEntity(block.state, toPlainNbt(raw.tags)) : undefined;
+    return this.apply(new Map([[key, placedBlock(block.pos, block.state, entity, raw)]]), this.selection);
   }
 
   fillBox(a, b, input, hollow = false, entity) {
@@ -241,8 +255,11 @@ export class BuildScene {
           const pos = [x, y, z];
           const key = cellKey(pos);
           const before = this.blocks.get(key);
-          const data = entity === undefined && before?.state.name === state.name ? before.blockEntity : blockEntity;
-          updates.set(key, placedBlock(pos, state, data));
+          const previous = before?.state.name === state.name ? before : null;
+          const data = entity === undefined ? previous?.blockEntity : blockEntity;
+          const raw = entity !== undefined && previous?.rawNbt
+            ? updateStructuredNbt(state, previous.rawNbt, data, this.dataVersion) : previous?.rawNbt;
+          updates.set(key, placedBlock(pos, state, data, raw));
         }
       }
     }
@@ -281,7 +298,7 @@ export class BuildScene {
     const updates = new Map([...this.selection].map(key => [key, null]));
     const outsideCount = this.blocks.size - selected.length;
     const keys = new Set();
-    for (const { pos, state, blockEntity } of selected) {
+    for (const { pos, state, blockEntity, rawNbt } of selected) {
       const [x, y, z] = pos.map((n, i) => n - bounds.min[i]);
       const rotated = [[x, y, z], [depth - 1 - z, y, x], [width - 1 - x, y, depth - 1 - z], [z, y, width - 1 - x]][turns];
       const min = rotated.map(scaleBoundary);
@@ -296,7 +313,7 @@ export class BuildScene {
             const nextPos = [target[0] + sx, target[1] + sy, target[2] + sz];
             const key = cellKey(nextPos);
             if (this.blocks.has(key) && !this.selection.has(key)) throw new Error(`变换与 (${key}) 处的方块重叠。`);
-            updates.set(key, placedBlock(nextPos, nextState, blockEntity));
+            updates.set(key, placedBlock(nextPos, nextState, blockEntity, rawNbt));
             keys.add(key);
           }
         }
@@ -318,7 +335,8 @@ export class BuildScene {
     for (const [key, after] of updates) {
       const before = this.blocks.get(key) ?? null;
       if ((!before && !after) || (before && after && stateKey(before.state) === stateKey(after.state)
-        && JSON.stringify(before.blockEntity) === JSON.stringify(after.blockEntity))) continue;
+        && JSON.stringify(before.blockEntity) === JSON.stringify(after.blockEntity)
+        && (before.rawNbt === after.rawNbt || JSON.stringify(before.rawNbt) === JSON.stringify(after.rawNbt)))) continue;
       count += Number(Boolean(after)) - Number(Boolean(before));
       changes.set(key, { before, after });
     }
@@ -380,6 +398,6 @@ export class BuildScene {
   }
 }
 
-function placedBlock(pos, state, blockEntity) {
-  return blockEntity ? { pos, state, blockEntity } : { pos, state };
+function placedBlock(pos, state, blockEntity, rawNbt) {
+  return { pos, state, ...(blockEntity && { blockEntity }), ...(rawNbt && { rawNbt }) };
 }

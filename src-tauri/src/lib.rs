@@ -1,4 +1,5 @@
 mod documents;
+mod jigsaw_files;
 mod mcp;
 mod minecraft_languages;
 mod packs;
@@ -83,6 +84,9 @@ pub fn run() {
             remove_resource_pack,
             minecraft_languages::minecraft_translations,
             documents::save_document,
+            jigsaw_files::list_jigsaw_files,
+            jigsaw_files::read_jigsaw_file,
+            documents::resolve_structure_path,
             documents::read_structure_file,
             documents::save_structure_file,
             documents::save_replay_file,

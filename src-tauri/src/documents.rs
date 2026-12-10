@@ -50,6 +50,38 @@ fn structure_format(path: &Path) -> Result<StructureFormat, String> {
     }
 }
 
+#[tauri::command]
+pub async fn resolve_structure_path(path: PathBuf) -> Result<PathBuf, String> {
+    structure_format(&path)?;
+    file_io(move || {
+        let resolved = match fs::canonicalize(&path) {
+            Ok(resolved) => resolved,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let parent = path.parent().ok_or("Invalid structure path.")?;
+                let name = path.file_name().ok_or("Invalid structure filename.")?;
+                fs::canonicalize(parent)
+                    .map_err(|error| error.to_string())?
+                    .join(name)
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        #[cfg(windows)]
+        if let Some(text) = resolved.to_str() {
+            if let Some(network) = text.strip_prefix(r"\\?\UNC\") {
+                return Ok(PathBuf::from(format!(r"\\{network}")));
+            }
+            if let Some(disk) = text
+                .strip_prefix(r"\\?\")
+                .filter(|text| text.as_bytes().get(1) == Some(&b':'))
+            {
+                return Ok(PathBuf::from(disk));
+            }
+        }
+        Ok(resolved)
+    })
+    .await
+}
+
 pub fn write_document(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), String> {
     let parent = path.parent().ok_or("Invalid save path.")?;
     let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;

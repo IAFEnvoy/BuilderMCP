@@ -208,8 +208,8 @@ export class ModelPreview {
             texture.colorSpace = THREE.SRGBColorSpace;
             texture.magFilter = THREE.NearestFilter;
             texture.minFilter = THREE.NearestMipmapLinearFilter;
-            const { forceTranslucent, doubleSided } = batch;
-            const entry = { material, texture, forceTranslucent, doubleSided };
+            const { forceTranslucent, doubleSided, depthLayer } = batch;
+            const entry = { material, texture, forceTranslucent, doubleSided, depthLayer };
             applyTexture(entry, { ...source, image: player?.image ?? source.image });
             materials.set(key, entry);
           }

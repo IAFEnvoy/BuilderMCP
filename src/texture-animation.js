@@ -115,7 +115,7 @@ function animatedTranslucency(sheet, timeline, atlasTranslucent) {
   return false;
 }
 
-export async function decodeTexture(bytes, metadata) {
+export async function decodeTexture(bytes, metadata, { firstFrameOnly = false } = {}) {
   if (bytes.length < 24) throw new Error('纹理格式无效。');
   const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const width = header.getUint32(16);
@@ -132,6 +132,7 @@ export async function decodeTexture(bytes, metadata) {
     context.drawImage(bitmap, (frame % columns) * frameWidth, Math.floor(frame / columns) * frameHeight,
       frameWidth, frameHeight, 0, 0, frameWidth, frameHeight);
     const image = context.canvas;
+    if (firstFrameOnly) return { image };
     if (!timeline?.animated) return { image, ...textureAlpha(context.getImageData(0, 0, frameWidth, frameHeight)) };
 
     const atlas = canvasContext(width, height);

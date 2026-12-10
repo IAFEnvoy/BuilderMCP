@@ -1,8 +1,10 @@
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+        GetPromptRequestParams, GetPromptResponse, GetPromptResult, InitializeRequestParams,
+        InitializeResult, ListPromptsResult, ListToolsResult, PaginatedRequestParams, Prompt,
+        PromptMessage, Role, ServerCapabilities, ServerConfig, Tool,
     },
     service::RequestContext,
     transport::streamable_http_server::{
@@ -28,6 +30,9 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 const DEFAULT_PORT: u16 = 38741;
+const BLOCK_ENTITY_PROMPT: &str = "edit_block_entities";
+const BLOCK_ENTITY_PROMPT_DESCRIPTION: &str =
+    "Edit Minecraft block entities using JSON Schema or inspect and replace typed raw NBT.";
 type Reply = Result<Value, String>;
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -130,9 +135,17 @@ pub struct Bridge {
     app: AppHandle,
     ready: AtomicBool,
     pending: Mutex<HashMap<Uuid, oneshot::Sender<Reply>>>,
+    sessions: Mutex<HashMap<Uuid, SessionInfo>>,
     listener: Mutex<ListenerState>,
     config: PathBuf,
     tools: Vec<Tool>,
+}
+
+#[derive(Serialize)]
+struct SessionInfo {
+    id: Uuid,
+    name: String,
+    version: String,
 }
 
 struct Pending<'a> {
@@ -147,7 +160,15 @@ impl Drop for Pending<'_> {
 }
 
 impl Bridge {
-    async fn request(&self, name: &str, arguments: Value) -> Reply {
+    fn emit_sessions(&self, sessions: &HashMap<Uuid, SessionInfo>) {
+        if self.ready.load(Ordering::Acquire) {
+            let mut entries: Vec<_> = sessions.values().collect();
+            entries.sort_unstable_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+            let _ = self.app.emit_to("main", "builder-mcp-sessions", entries);
+        }
+    }
+
+    async fn request(&self, session_id: Uuid, name: &str, arguments: Value) -> Reply {
         if !self.ready.load(Ordering::Acquire) {
             return Err(
                 "The editor is still starting. Try again once the viewport is ready.".into(),
@@ -167,10 +188,10 @@ impl Bridge {
             .emit_to(
                 "main",
                 "builder-mcp-request",
-                json!({ "id": id.to_string(), "name": name, "arguments": arguments }),
+                json!({ "id": id.to_string(), "sessionId": session_id.to_string(), "name": name, "arguments": arguments }),
             )
             .map_err(|error| error.to_string())?;
-        let timeout = if name == "import_resource_pack" {
+        let timeout = if matches!(name, "import_resource_pack" | "test_jigsaw_generation") {
             120
         } else {
             30
@@ -184,17 +205,108 @@ impl Bridge {
 
 #[derive(Clone)]
 struct McpServer {
+    session: Arc<McpSession>,
+}
+
+struct McpSession {
     bridge: Arc<Bridge>,
+    generation: u64,
+    id: Uuid,
+}
+
+impl Drop for McpSession {
+    fn drop(&mut self) {
+        let mut sessions = self.bridge.sessions.lock().unwrap();
+        if sessions.remove(&self.id).is_some() {
+            self.bridge.emit_sessions(&sessions);
+        }
+    }
 }
 
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("Use the available tools to inspect or edit the active Minecraft project. Coordinates are integer [x, y, z] Minecraft cells. Use get_scene and search_palette for context, render_block_states for block previews, and capture_screenshot to inspect the live viewport. Block edits are undoable in the editor.")
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_prompts().build())
+            .with_instructions("Each MCP session controls one project at a time. Use get_scene to find project IDs and claim_project to select your target. Open or create a project to claim it automatically. Edits target your claimed project when the user switches tabs. Release it with release_project when finished. Coordinates are integer [x, y, z] Minecraft cells. For block entities, retrieve the edit_block_entities prompt.")
+    }
+
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        let result = self.negotiate_initialize(&request)?;
+        context.peer.set_peer_info(request.clone());
+        let bridge = &self.session.bridge;
+        let listener = bridge.listener.lock().unwrap();
+        if listener.generation != self.session.generation {
+            return Err(ErrorData::internal_error(
+                "The MCP listener changed. Reconnect to the editor.",
+                None,
+            ));
+        }
+        let display = |text: &str, limit| {
+            text.chars()
+                .filter(|c| !c.is_control())
+                .take(limit)
+                .collect::<String>()
+        };
+        let client = request.client_info;
+        let name = display(
+            client
+                .title
+                .as_deref()
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or(&client.name),
+            120,
+        );
+        let mut sessions = bridge.sessions.lock().unwrap();
+        sessions.insert(
+            self.session.id,
+            SessionInfo {
+                id: self.session.id,
+                name: if name.trim().is_empty() {
+                    "MCP client".into()
+                } else {
+                    name
+                },
+                version: display(&client.version, 40),
+            },
+        );
+        bridge.emit_sessions(&sessions);
+        Ok(result)
+    }
+
+    async fn list_prompts(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::with_all_items(vec![Prompt::new(
+            BLOCK_ENTITY_PROMPT,
+            Some(BLOCK_ENTITY_PROMPT_DESCRIPTION),
+            None,
+        )]))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        if request.name != BLOCK_ENTITY_PROMPT {
+            return Err(ErrorData::invalid_params("Unknown prompt", None));
+        }
+        Ok(GetPromptResult::new(vec![PromptMessage::new_text(
+            Role::User,
+            include_str!("../../BLOCK_ENTITY_AGENT_README.md"),
+        )])
+        .with_description(BLOCK_ENTITY_PROMPT_DESCRIPTION)
+        .into())
     }
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        self.bridge
+        self.session
+            .bridge
             .tools
             .iter()
             .find(|tool| tool.name == name)
@@ -206,9 +318,10 @@ impl ServerHandler for McpServer {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let access = self.bridge.listener.lock().unwrap().preferences.access;
+        let bridge = &self.session.bridge;
+        let access = bridge.listener.lock().unwrap().preferences.access;
         Ok(ListToolsResult::with_all_items(
-            self.bridge
+            bridge
                 .tools
                 .iter()
                 .filter(|tool| access.permits(tool))
@@ -229,11 +342,21 @@ impl ServerHandler for McpServer {
                 None,
             ));
         };
-        if let Some(error) = self.bridge.listener.lock().unwrap().tool_error(&tool) {
-            return Ok(CallToolResult::error(vec![ContentBlock::text(error)]).into());
+        let bridge = &self.session.bridge;
+        {
+            let listener = bridge.listener.lock().unwrap();
+            if listener.generation != self.session.generation {
+                return Ok(CallToolResult::error(vec![ContentBlock::text(
+                    "The MCP listener changed. Reconnect to the editor.",
+                )])
+                .into());
+            }
+            if let Some(error) = listener.tool_error(&tool) {
+                return Ok(CallToolResult::error(vec![ContentBlock::text(error)]).into());
+            }
         }
         let args = Value::Object(request.arguments.unwrap_or_default());
-        let reply = self.bridge.request(name, args).await;
+        let reply = bridge.request(self.session.id, name, args).await;
         let result = match (name, reply) {
             ("capture_screenshot", Ok(value)) => match value.get("data").and_then(Value::as_str) {
                 Some(data) => Ok(CallToolResult::success(vec![ContentBlock::image(
@@ -301,23 +424,36 @@ fn serve(bridge: &Arc<Bridge>, state: &mut ListenerState, listener: tokio::net::
     state.error = None;
     state.generation += 1;
     let generation = state.generation;
+    {
+        let mut sessions = bridge.sessions.lock().unwrap();
+        sessions.clear();
+        bridge.emit_sessions(&sessions);
+    }
     let bridge = bridge.clone();
     tauri::async_runtime::spawn(async move {
-        let server = McpServer {
-            bridge: bridge.clone(),
-        };
         let config = StreamableHttpServerConfig::default()
             .enforce_origin_validation()
             .with_json_response(true)
             .with_max_request_body_bytes(8 * 1024 * 1024);
+        let cancellation = config.cancellation_token.clone();
+        let session_bridge = bridge.clone();
         let service = StreamableHttpService::new(
-            move || Ok(server.clone()),
+            move || {
+                Ok(McpServer {
+                    session: Arc::new(McpSession {
+                        bridge: session_bridge.clone(),
+                        generation,
+                        id: Uuid::new_v4(),
+                    }),
+                })
+            },
             Arc::new(LocalSessionManager::default()),
             config,
         );
         let result = axum::serve(listener, axum::Router::new().route_service("/mcp", service))
-            .with_graceful_shutdown(async {
+            .with_graceful_shutdown(async move {
                 let _ = stopped.await;
+                cancellation.cancel();
             })
             .await;
         let mut state = bridge.listener.lock().unwrap();
@@ -337,6 +473,7 @@ pub fn start(app: AppHandle, config: PathBuf) -> Arc<Bridge> {
         app,
         ready: AtomicBool::new(false),
         pending: Mutex::new(HashMap::new()),
+        sessions: Mutex::new(HashMap::new()),
         listener: Mutex::new(ListenerState {
             preferences,
             allow_pack_import: false,
@@ -360,6 +497,7 @@ pub fn start(app: AppHandle, config: PathBuf) -> Arc<Bridge> {
 #[tauri::command]
 pub fn mcp_ready(state: State<'_, Arc<Bridge>>) -> McpStatus {
     state.ready.store(true, Ordering::Release);
+    state.emit_sessions(&state.sessions.lock().unwrap());
     state.listener.lock().unwrap().status()
 }
 
@@ -431,11 +569,14 @@ mod tests {
             allowed,
             [
                 "capture_screenshot",
+                "get_block_entity",
+                "get_block_entity_schema",
                 "get_replay_export",
                 "get_scene",
                 "list_blocks",
                 "render_block_states",
-                "search_palette"
+                "search_palette",
+                "search_palette_by_color"
             ]
         );
         assert!(tools.iter().all(|tool| !Access::Disabled.permits(tool)));

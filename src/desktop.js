@@ -1,8 +1,9 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { browserPacks, connectHostedMcp, hostMinecraftTranslations, hosted, readHostFile, writeHostFile } from './hosted.js';
+import { browserPacks, connectHostedMcp, hostMinecraftTranslations, hostRequest, hosted, readHostFile, writeHostFile } from './hosted.js';
 import { JAVA_STRUCTURE_FORMATS } from './scene.js';
+import { MAX_CONFIG_BYTES, MAX_TEMPLATE_BYTES } from './jigsaw-resources.js';
 
 export const desktop = isTauri();
 export { hosted };
@@ -120,6 +121,36 @@ export async function readStructureFile(path) {
   return invoke('read_structure_file', { path });
 }
 
+export function resolveStructurePath(path) {
+  structureFileInfo(path);
+  return hosted ? hostRequest('structure.path', { path }) : invoke('resolve_structure_path', { path });
+}
+
+async function readJigsawFile(path) {
+  const maxBytes = /\.json$/i.test(path) ? MAX_CONFIG_BYTES : MAX_TEMPLATE_BYTES;
+  const bytes = hosted ? await readHostFile(path, maxBytes) : new Uint8Array(await invoke('read_jigsaw_file', { path }));
+  if (bytes.length > maxBytes) throw new Error('结构生成资源超过允许大小。');
+  return bytes;
+}
+
+export function jigsawConfigFile(path) {
+  return {
+    name: fileInfo(path).filename,
+    async text() { return new TextDecoder().decode(await readJigsawFile(path)); },
+  };
+}
+
+export async function listJigsawFiles(path) {
+  const entries = hosted ? await hostRequest('jigsaw.list', { path }) : await invoke('list_jigsaw_files', { path });
+  const base = path.replace(/[\\/]+$/, '');
+  return entries.map(relative => ({
+    name: relative.split('/').at(-1),
+    webkitRelativePath: relative,
+    async text() { return new TextDecoder().decode(await readJigsawFile(base + '/' + relative)); },
+    async arrayBuffer() { return (await readJigsawFile(base + '/' + relative)).buffer; },
+  }));
+}
+
 export async function saveStructureFile(project, path, format, overwrite, { preserveOrigin = true } = {}) {
   if (desktop) return invoke('save_structure_file', { path, format, overwrite, preserveOrigin, project });
   if (hosted && format === 'mcstructure') throw new Error('DSH 侧栏模式暂不支持基岩版 .mcstructure，请使用桌面版保存。');
@@ -168,14 +199,15 @@ export const minecraftTranslations = hosted
   ? hostMinecraftTranslations
   : (version, locale) => invoke('minecraft_translations', { version, locale });
 
-export async function connectMcp(dispatch) {
-  if (hosted) return connectHostedMcp(dispatch);
+export async function connectMcp(dispatch, onSessions) {
+  if (hosted) return connectHostedMcp(dispatch, onSessions);
   let queue = Promise.resolve();
+  await listen('builder-mcp-sessions', event => onSessions(event.payload));
   await listen('builder-mcp-request', event => {
-    const { id, name, arguments: args } = event.payload;
+    const { id, name, arguments: args, sessionId } = event.payload;
     queue = queue.then(async () => {
       let reply;
-      try { reply = { value: await dispatch(name, args) }; }
+      try { reply = { value: await dispatch(name, args, sessionId) }; }
       catch (error) { reply = { error: error instanceof Error ? error.message : String(error) }; }
       await invoke('mcp_reply', { id, ...reply });
     }).catch(error => console.error('MCP reply failed', error));

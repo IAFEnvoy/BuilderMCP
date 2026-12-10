@@ -1,3 +1,5 @@
+import { rawFloat, rawTagTypes } from './raw-nbt.js';
+
 export const TAG = {
   end: 0, byte: 1, short: 2, int: 3, long: 4, float: 5, double: 6,
   bytes: 7, string: 8, list: 9, compound: 10, ints: 11, longs: 12,
@@ -36,9 +38,10 @@ class NbtReader {
   offset = 0;
   tagsLeft = MAX_TAGS;
 
-  constructor(bytes) {
+  constructor(bytes, blockEntities) {
     this.bytes = bytes;
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    this.blockEntities = blockEntities;
   }
 
   take(size) {
@@ -83,9 +86,46 @@ class NbtReader {
     const fields = Object.create(null);
     for (let type = this.byte(); type !== TAG.end; type = this.byte()) {
       const name = this.string();
-      fields[name] = this.value(type, depth + 1);
+      const raw = this.blockEntities === 'nbt' && depth === 2 && name === 'nbt' && type === TAG.compound ||
+        this.blockEntities === 'litematic' && depth === 2 && name === 'TileEntities' && type === TAG.list;
+      fields[name] = raw ? this.rawValue(type, depth + 1).value : this.value(type, depth + 1);
     }
     return fields;
+  }
+
+  rawValue(type, depth) {
+    if (type === TAG.compound || type === TAG.list) {
+      if (depth > MAX_DEPTH || --this.tagsLeft < 0) throw new Error('NBT 标签数量或嵌套深度超过上限。');
+      if (type === TAG.compound) {
+        const value = Object.create(null);
+        for (let next = this.byte(); next !== TAG.end; next = this.byte()) {
+          const name = this.string();
+          value[name] = this.rawValue(next, depth + 1);
+        }
+        return { type: 'compound', value };
+      }
+      const itemType = this.byte();
+      const length = this.length();
+      const minimum = minimumTagSize[itemType];
+      if (length && (!minimum || length * minimum > this.bytes.length - this.offset || length > this.tagsLeft)) {
+        throw new Error('NBT 列表长度或类型无效。');
+      }
+      return { type: 'list', value: Array.from({ length }, () => this.rawValue(itemType, depth + 1)) };
+    }
+    let value = this.value(type, depth);
+    if (type === TAG.long) value = String(value);
+    if (type === TAG.float || type === TAG.double) value = rawFloat(value);
+    const arrayWidth = type === TAG.bytes ? 1 : type === TAG.ints ? 4 : type === TAG.longs ? 8 : 0;
+    if (arrayWidth && (this.tagsLeft -= value.byteLength / arrayWidth) < 0) {
+      throw new Error('NBT 标签数量超过上限。');
+    }
+    if (type === TAG.bytes) value = Array.from(new Int8Array(value.buffer, value.byteOffset, value.byteLength));
+    if (type === TAG.ints) {
+      const data = new DataView(value.buffer, value.byteOffset, value.byteLength);
+      value = Array.from({ length: data.byteLength / 4 }, (_, index) => data.getInt32(index * 4));
+    }
+    if (type === TAG.longs) value = Array.from({ length: value.byteLength / 8 }, (_, index) => String(value.getBigInt64(index * 8)));
+    return { type: rawTagTypes[type], value };
   }
 
   value(type, depth) {
@@ -152,6 +192,6 @@ async function expandNbt(bytes) {
   return expanded;
 }
 
-export async function readNbt(bytes) {
-  return new NbtReader(await expandNbt(bytes)).root();
+export async function readNbt(bytes, { blockEntities } = {}) {
+  return new NbtReader(await expandNbt(bytes), blockEntities).root();
 }

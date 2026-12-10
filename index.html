@@ -61,6 +61,7 @@
             <div class="menu" id="tools-menu" role="menu" aria-labelledby="tools-menu-button" hidden>
               <button data-command="pack-manager" aria-keyshortcuts="Control+Shift+P Meta+Shift+P"><i data-icon="package"></i><span>资源包管理…</span><kbd>Ctrl+Shift+P</kbd></button>
               <button id="mcp-status" class="mcp-indicator" aria-keyshortcuts="Control+Shift+M Meta+Shift+M"><i data-icon="settings-2"></i><span>MCP 设置</span><span class="connection-dot" aria-hidden="true"></span><kbd>Ctrl+Shift+M</kbd></button>
+              <button id="open-jigsaw-test"><i data-icon="boxes"></i><span>结构生成测试…</span></button>
               <hr role="separator" />
               <button data-command="record-edits" data-command-label><i data-icon="circle-dot"></i><span>录制操作</span></button>
               <button data-command="replay-edits" data-command-label><i data-icon="play"></i><span>回放操作</span></button>
@@ -94,7 +95,10 @@
             </div>
           </div>
           <label class="search"><i data-icon="search"></i><input type="search" id="palette-search" placeholder="搜索方块或 ID" aria-label="搜索方块或 ID" /><kbd>/</kbd></label>
-          <label class="palette-highlight"><input type="checkbox" id="palette-highlight" />高亮场景中的匹配方块</label>
+          <div class="palette-search-options">
+            <label class="palette-highlight"><input type="checkbox" id="palette-highlight" />高亮场景中的匹配方块</label>
+            <button type="button" id="open-color-palette" class="button subtle color-palette-open" aria-haspopup="dialog" aria-controls="color-palette-dialog" title="按颜色查找方块"><i data-icon="pipette"></i>色卡</button>
+          </div>
           <label class="palette-select" title="按方块 ID 中冒号前的命名空间筛选"><span><i data-icon="package"></i>Mod ID</span><select id="block-mod-id" disabled><option value="">全部模组</option></select></label>
           <label class="palette-select" title="优先显示所选语言，缺失的译名使用英文"><span><i data-icon="languages"></i>方块语言</span><select id="block-language"></select></label>
           <div class="filters" id="palette-filters" aria-label="方块类别">
@@ -188,11 +192,17 @@
             <h3><i data-icon="settings-2"></i><span id="block-entity-title"></span></h3>
             <form id="block-entity-form" class="transform">
               <div id="block-entity-fields" class="block-entity-fields"></div>
-              <button type="button" id="banner-add-layer" class="button subtle" hidden><i data-icon="plus"></i>添加图案</button>
               <button type="submit" class="button subtle">应用到选中方块</button>
             </form>
+            <p id="block-entity-error" class="block-entity-warning" role="alert" hidden></p>
+            <button type="button" class="button subtle danger" id="open-block-entity-raw" aria-haspopup="dialog" aria-controls="block-entity-raw-dialog"><i data-icon="circle-alert"></i>Raw NBT（危险操作）</button>
             <datalist id="banner-pattern-ids"></datalist>
             <datalist id="chest-loot-table-ids"></datalist>
+          </section>
+          <section class="inspector-section jigsaw-result" id="jigsaw-test-result" hidden>
+            <div class="section-heading"><h3><i data-icon="boxes"></i>结构生成测试</h3><button class="button subtle" id="jigsaw-test-reroll" type="button"><i data-icon="refresh-cw"></i>重新生成</button></div>
+            <p id="jigsaw-test-result-summary"></p>
+            <details><summary>查看模板和诊断</summary><ul id="jigsaw-test-result-details"></ul></details>
           </section>
           <section class="inspector-section scene-section">
             <div class="section-heading"><h3><i data-icon="layers"></i>场景</h3><button class="icon-button small" id="scene-settings" title="项目设置" aria-label="项目设置"><i data-icon="settings-2"></i></button></div>
@@ -222,6 +232,59 @@
         </button>
       </div>
     </footer>
+
+    <dialog id="jigsaw-test-dialog" class="dialog jigsaw-test-dialog" aria-labelledby="jigsaw-test-title">
+      <div class="dialog-header"><div><h2 id="jigsaw-test-title">结构生成测试</h2><p>在平坦空间拼接模板，结果打开到新的 3D 项目。</p></div><button class="icon-button" type="button" data-close aria-label="关闭"><i data-icon="x"></i></button></div>
+      <form id="jigsaw-test-form">
+        <div class="dialog-fields">
+          <div class="jigsaw-imports">
+            <div><button class="button subtle" id="jigsaw-test-choose-directory" type="button" aria-describedby="jigsaw-test-directory-label"><i data-icon="folder-open"></i>选择数据包目录</button><input id="jigsaw-test-directory" type="file" webkitdirectory multiple hidden /><small id="jigsaw-test-directory-label"></small></div>
+            <div><button class="button subtle" id="jigsaw-test-choose-config" type="button" aria-describedby="jigsaw-test-config-label"><i data-icon="file-box"></i>导入生成配置 JSON</button><input id="jigsaw-test-config" type="file" accept=".json,application/json" hidden /><small id="jigsaw-test-config-label"></small></div>
+          </div>
+          <label>起始结构<select id="jigsaw-test-source" required></select></label>
+          <div class="jigsaw-settings">
+            <label>种子<input id="jigsaw-test-seed" type="text" inputmode="numeric" maxlength="20" value="0" required /></label>
+            <label>深度<input id="jigsaw-test-depth" type="number" min="0" max="20" value="6" required /></label>
+            <label>起点 Y<input id="jigsaw-test-y" type="number" min="-1000000" max="1000000" value="0" required /></label>
+          </div>
+          <div class="mcp-permission"><label><input id="jigsaw-test-keep" type="checkbox" />保留拼图方块</label></div>
+          <p id="jigsaw-test-status" class="mcp-setting-note" role="status"></p>
+        </div>
+        <div class="dialog-actions"><button type="button" class="button quiet" data-close>关闭</button><button type="submit" class="button primary" id="jigsaw-test-run">生成预览</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="block-entity-raw-dialog" class="dialog raw-nbt-dialog" aria-labelledby="block-entity-raw-title">
+      <form id="block-entity-raw-form">
+        <div class="dialog-header"><div><h2 id="block-entity-raw-title">Raw NBT（危险操作）</h2><p id="block-entity-raw-target"></p></div><button class="icon-button" type="button" data-close aria-label="关闭"><i data-icon="x"></i></button></div>
+        <div class="dialog-fields">
+          <p class="block-entity-warning">应用会替换整个方块实体。标签与目标游戏版本不兼容时，游戏可能忽略数据。修改可在编辑器中撤销。</p>
+          <label>带类型的 NBT（JSON）<textarea id="block-entity-raw-source" rows="13" spellcheck="false" required></textarea></label>
+        </div>
+        <p id="block-entity-raw-error" class="dialog-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" id="clear-block-entity-raw" class="button subtle danger">清除 Raw NBT</button>
+          <button type="button" class="button quiet" data-close>取消</button>
+          <button type="submit" class="button subtle danger">应用 Raw NBT</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="color-palette-dialog" class="dialog" aria-labelledby="color-palette-title">
+      <div class="dialog-header"><h2 id="color-palette-title">方块色卡</h2><button class="icon-button" type="button" data-close aria-label="关闭"><i data-icon="x"></i></button></div>
+      <form id="color-palette-form" class="dialog-fields color-palette-fields">
+        <div class="color-palette-target">
+          <label for="color-palette-hex">目标颜色</label>
+          <input type="text" id="color-palette-hex" value="#A67845" placeholder="#RRGGBB" maxlength="7" required spellcheck="false" autofocus />
+          <input type="color" id="color-palette-picker" value="#a67845" aria-label="选取目标颜色" />
+        </div>
+        <label>显示数量<input type="number" id="color-palette-limit" min="1" max="100" value="20" required /></label>
+        <label>方块形状<select id="color-palette-shape"><option value="">全部</option><option value="full">完整方块</option><option value="partial">非完整方块</option></select></label>
+        <button type="submit" class="button primary">匹配</button>
+      </form>
+      <p id="color-palette-status" class="color-palette-status" role="status"></p>
+      <ul id="color-palette-results" class="color-palette-results" aria-label="匹配方块"></ul>
+    </dialog>
 
     <dialog id="pack-dialog" class="dialog">
       <div class="dialog-header"><div><h2>全局资源包</h2><p>拖动把手排序。资源包从下往上加载，上层优先。</p></div><button class="icon-button" data-close aria-label="关闭"><i data-icon="x"></i></button></div>
@@ -311,6 +374,11 @@
           <p id="mcp-pack-import-note">读写模式下可临时授权添加全局资源包。重新打开编辑器后恢复关闭。</p>
         </div>
         <p id="mcp-settings-result" class="mcp-setting-note" role="status" hidden></p>
+        <section class="mcp-sessions" aria-labelledby="mcp-sessions-title">
+          <h3 id="mcp-sessions-title">MCP 会话 <span id="mcp-session-count" class="small-count">0</span></h3>
+          <p id="mcp-session-empty" class="mcp-setting-note">暂无已连接会话</p>
+          <ul id="mcp-session-list" aria-label="已连接的 MCP 会话" tabindex="-1"></ul>
+        </section>
       </div>
       <div class="dialog-actions"><button class="button primary" id="copy-mcp"><i data-icon="copy"></i>复制地址</button></div>
     </dialog>

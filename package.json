@@ -1,13 +1,13 @@
 {
   "name": "buildermcp",
   "private": true,
-  "version": "0.3.4",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "tauri": "tauri",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vite build",
-    "build:dsh": "vite build --base ./ --outDir dsh/web --emptyOutDir && node -e \"require('node:fs').copyFileSync('src/mcp-tools.json','dsh/tools.json')\"",
+    "build:dsh": "vite build --base ./ --outDir dsh/web --emptyOutDir && node -e \"const fs = require('node:fs'); fs.copyFileSync('src/mcp-tools.json','dsh/tools.json'); fs.copyFileSync('BLOCK_ENTITY_AGENT_README.md','dsh/web/BLOCK_ENTITY_AGENT_README.md')\"",
     "test": "node --test",
     "preview": "vite preview --host 127.0.0.1"
   },

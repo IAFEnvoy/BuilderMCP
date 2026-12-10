@@ -1,0 +1,52 @@
+{
+  "banner": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "旗帜图案",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["patterns"],
+    "properties": {
+      "patterns": {
+        "title": "图案",
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pattern", "color"],
+          "properties": {
+            "pattern": { "title": "图案 ID", "type": "string", "format": "minecraft-resource-id", "maxLength": 256, "$registry": "minecraft:banner_pattern", "default": "minecraft:stripe_top" },
+            "color": { "title": "图案颜色", "type": "string", "enum": ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"], "$registry": "minecraft:dye_color", "default": "white" }
+          }
+        }
+      }
+    }
+  },
+  "chest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "箱子战利品",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["lootTable"],
+    "x-clearWhenBlank": "lootTable",
+    "properties": {
+      "lootTable": { "title": "战利品表 ID", "type": "string", "format": "minecraft-resource-id", "maxLength": 256, "$registry": "minecraft:loot_table", "description": "留空清除" },
+      "lootTableSeed": { "title": "战利品种子", "type": "string", "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "maxLength": 20, "description": "留空或 0 为随机" }
+    }
+  },
+  "jigsaw": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "拼图方块参数",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "name": { "title": "名称", "type": "string", "format": "minecraft-resource-id", "maxLength": 256, "default": "minecraft:empty" },
+      "target": { "title": "目标名称", "type": "string", "format": "minecraft-resource-id", "maxLength": 256, "default": "minecraft:empty" },
+      "pool": { "title": "目标池", "type": "string", "format": "minecraft-resource-id", "maxLength": 256, "default": "minecraft:empty" },
+      "final_state": { "title": "替换为", "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^[^\\u0000\\r\\n]+$", "default": "minecraft:air" },
+      "joint": { "title": "连接方式", "type": "string", "enum": ["aligned", "rollable"], "x-enumTitles": ["对齐", "可滚动"], "default": "aligned" },
+      "selection_priority": { "title": "选择优先级", "type": "integer", "minimum": -2147483648, "maximum": 2147483647, "default": 0 },
+      "placement_priority": { "title": "放置优先级", "type": "integer", "minimum": -2147483648, "maximum": 2147483647, "default": 0 }
+    }
+  }
+}

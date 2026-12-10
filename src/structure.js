@@ -1,6 +1,6 @@
 import { gzipSync } from 'fflate';
-import { readBlockEntity, writeBlockEntity } from './block-entities.js';
 import { readNbt, TAG } from './nbt.js';
+import { effectiveNbt, importedNbt } from './raw-nbt.js';
 import { boundsOf, cellKey, emptyProject, isAir, JAVA_STRUCTURE_FORMATS, point, stateKey, stateOf } from './scene.js';
 
 const MAX_LITEMATIC_VOLUME = 16_000_000;
@@ -26,6 +26,8 @@ class NbtWriter {
   short(value) { const offset = this.reserve(2); this.view.setUint16(offset, value); }
   int(value) { const offset = this.reserve(4); this.view.setInt32(offset, value); }
   long(value) { const offset = this.reserve(8); this.view.setBigInt64(offset, BigInt(value)); }
+  float(value) { const offset = this.reserve(4); this.view.setFloat32(offset, Number(value)); }
+  double(value) { const offset = this.reserve(8); this.view.setFloat64(offset, Number(value)); }
 
   string(value) {
     const bytes = [];
@@ -91,13 +93,25 @@ function writeEmptyLists(nbt, names) {
   for (const name of names) nbt.tag('list', name, { type: 'compound', items: [] });
 }
 
+const nbtType = type => ({ byte_array: 'bytes', int_array: 'ints', long_array: 'longs' })[type] ?? type;
+
+function writeRawValue(nbt, { type, value }) {
+  if (type === 'compound') return nbt.compound(child => writeEntity(child, value));
+  if (type === 'list') {
+    nbt.byte(TAG[nbtType(value[0]?.type ?? 'end')]);
+    nbt.int(value.length);
+    for (const item of value) writeRawValue(nbt, item);
+  } else if (type.endsWith('_array')) {
+    nbt.int(value.length);
+    for (const item of value) nbt[type.split('_')[0]](item);
+  } else nbt[type](value);
+}
+
 function writeEntity(nbt, entity) {
-  for (const [key, value] of Object.entries(entity)) {
-    if (Array.isArray(value)) {
-      nbt.tag('list', key, { type: 'compound', items: value.map(layer => child => writeEntity(child, layer)) });
-    } else {
-      nbt.tag(typeof value === 'bigint' ? 'long' : typeof value === 'number' ? 'int' : 'string', key, value);
-    }
+  for (const [key, tag] of Object.entries(entity)) {
+    nbt.byte(TAG[nbtType(tag.type)]);
+    nbt.string(key);
+    writeRawValue(nbt, tag);
   }
 }
 
@@ -123,13 +137,17 @@ export function encodeStructure(project, format, { preserveOrigin = false, softw
   const palette = litematic ? [{ name: 'minecraft:air' }] : [];
   const indices = new Map(palette.map((state, i) => [stateKey(state), i]));
   const blocks = [...project.blocks].sort((a, b) => a.pos[1] - b.pos[1] || a.pos[2] - b.pos[2] || a.pos[0] - b.pos[0]);
-  const relative = blocks.map(({ pos, state, blockEntity }) => {
+  const relative = blocks.map(block => {
+    const { pos, state } = block;
+    if (block.rawNbt && block.rawNbt.edition !== 'java') {
+      throw new Error('该结构包含基岩版 Raw NBT，请选择 .mcstructure 格式。');
+    }
     const key = stateKey(state);
     if (!indices.has(key)) {
       indices.set(key, palette.length);
       palette.push(state);
     }
-    return { pos: pos.map((n, i) => n - offset[i]), index: indices.get(key), entity: writeBlockEntity(state, blockEntity, dataVersion) };
+    return { pos: pos.map((n, i) => n - offset[i]), index: indices.get(key), entity: effectiveNbt(block, dataVersion, 'java') };
   });
   // Java 26.3 renamed the block state keys starting at DataVersion 5006.
   const paletteEntries = palette.map(state => paletteEntry(state, dataVersion >= 5006));
@@ -192,8 +210,10 @@ export function encodeStructure(project, format, { preserveOrigin = false, softw
         writeVec(region, 'Size', size);
         region.tag('list', 'BlockStatePalette', { type: 'compound', items: paletteEntries });
         region.tag('longs', 'BlockStates', words);
-        const tiles = relative.filter(block => block.entity).map(({ pos: [x, y, z], entity }) =>
-          tag => writeEntity(tag, { ...entity, x, y, z }));
+        const tiles = relative.filter(block => block.entity).map(({ pos, entity }) => tag => {
+          writeEntity(tag, entity);
+          for (const [i, axis] of ['x', 'y', 'z'].entries()) tag.tag('int', axis, pos[i]);
+        });
         region.tag('list', 'TileEntities', { type: 'compound', items: tiles });
         writeEmptyLists(region, ['Entities', 'PendingBlockTicks']);
         if (version >= 5) writeEmptyLists(region, ['PendingFluidTicks']);
@@ -218,13 +238,12 @@ function readPalette(list) {
   });
 }
 
-function addBlock(blocks, pos, state, tag) {
+function addBlock(blocks, pos, state, tag, dataVersion, litematic = false) {
   point(pos, '导入方块的坐标');
-  const blockEntity = readBlockEntity(state, tag);
-  blocks.set(cellKey(pos), blockEntity ? { pos, state, blockEntity } : { pos, state });
+  blocks.set(cellKey(pos), { pos, state, ...importedNbt(state, tag, dataVersion, litematic) });
 }
 
-function readJavaBlocks(root, blocks) {
+function readJavaBlocks(root, blocks, dataVersion, includeAir = false) {
   const { size, blocks: entries } = root;
   if (!isVector(size) || size.some(n => n < 0) || !Array.isArray(entries)) {
     throw new Error('文件不是有效的 Minecraft Java 版原版结构。');
@@ -238,8 +257,16 @@ function readJavaBlocks(root, blocks) {
     }
     if (!Number.isInteger(index) || !palette[index]) throw new Error('结构引用了无效的方块索引。');
     const state = palette[index];
-    if (!isAir(state.name)) addBlock(blocks, pos, state, entry.nbt);
+    if (includeAir || !isAir(state.name)) addBlock(blocks, pos, state, isCompound(entry.nbt) ? entry.nbt : undefined, dataVersion);
   }
+}
+
+export async function decodeJavaTemplate(bytes) {
+  const root = await readNbt(bytes, { blockEntities: 'nbt' });
+  const dataVersion = emptyProject(Number.isInteger(root.DataVersion) && root.DataVersion > 0 ? root.DataVersion : undefined).dataVersion;
+  const blocks = new Map();
+  readJavaBlocks(root, blocks, dataVersion, true);
+  return { size: root.size, dataVersion, blocks: [...blocks.values()] };
 }
 
 function regionVector(value) {
@@ -249,11 +276,8 @@ function regionVector(value) {
 }
 
 function tilePosition(tag) {
-  if (tag?.Pos instanceof Uint8Array && tag.Pos.byteLength === 12) {
-    const view = new DataView(tag.Pos.buffer, tag.Pos.byteOffset, tag.Pos.byteLength);
-    return [view.getInt32(0), view.getInt32(4), view.getInt32(8)];
-  }
-  return [tag?.x, tag?.y, tag?.z];
+  if (tag.Pos?.type === 'int_array') return tag.Pos.value;
+  return [tag.x?.value, tag.y?.value, tag.z?.value];
 }
 
 function packedIndex(words, bit, bits, mask) {
@@ -266,7 +290,7 @@ function packedIndex(words, bit, bits, mask) {
   return (low | high) & mask;
 }
 
-function readLitematicBlocks(root, blocks) {
+function readLitematicBlocks(root, blocks, dataVersion) {
   if (!isCompound(root.Regions)) throw new Error('文件缺少 Litematica 区域。');
   let totalVolume = 0;
   for (const name of Object.keys(root.Regions).sort()) {
@@ -290,7 +314,9 @@ function readLitematicBlocks(root, blocks) {
       throw new Error('Litematica 区域的方块数据长度与调色板或尺寸不匹配。');
     }
     const tiles = new Map();
-    for (const tag of Array.isArray(region.TileEntities) ? region.TileEntities : []) {
+    for (const entity of Array.isArray(region.TileEntities) ? region.TileEntities : []) {
+      if (entity.type !== 'compound') continue;
+      const tag = entity.value;
       const pos = tilePosition(tag);
       if (isVector(pos)) tiles.set(cellKey(pos), tag);
     }
@@ -300,24 +326,24 @@ function readLitematicBlocks(root, blocks) {
       if (isAir(state.name)) continue;
       const local = [i % width, Math.floor(i / layerSize), Math.floor(i / width) % depth];
       const pos = local.map((n, axis) => n + min[axis]);
-      addBlock(blocks, pos, state, tiles.get(cellKey(local)));
+      addBlock(blocks, pos, state, tiles.get(cellKey(local)), dataVersion, true);
     }
   }
 }
 
 export async function decodeStructure(bytes, format, filename) {
   if (!JAVA_STRUCTURE_FORMATS.includes(format)) throw new Error('未知结构格式。');
-  const root = await readNbt(bytes);
+  const root = await readNbt(bytes, { blockEntities: format });
   const litematic = format === 'litematic';
   const dataVersion = litematic ? root.MinecraftDataVersion : root.DataVersion;
   if (dataVersion !== undefined && (!Number.isInteger(dataVersion) || dataVersion > 2_147_483_647)) {
     throw new Error('结构文件中的 DataVersion 无效。');
   }
-  const blocks = new Map();
-  if (litematic) readLitematicBlocks(root, blocks);
-  else readJavaBlocks(root, blocks);
-
   const project = emptyProject(dataVersion > 0 ? dataVersion : undefined);
+  const blocks = new Map();
+  if (litematic) readLitematicBlocks(root, blocks, project.dataVersion);
+  else readJavaBlocks(root, blocks, project.dataVersion);
+
   const label = litematic && typeof root.Metadata?.Name === 'string' ? root.Metadata.Name.trim() : '';
   project.name = (label || filename?.trim() || project.name).slice(0, 120).replace(/[\uD800-\uDBFF]$/, '').trim() || project.name;
   project.blocks = [...blocks.values()];

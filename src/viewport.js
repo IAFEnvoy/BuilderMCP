@@ -543,7 +543,7 @@ export class Viewport {
           if (ownsGeometry) batch.geometry.dispose();
           continue;
         }
-        if (!part.marker && !batch.doubleSided && !batch.forceTranslucent && !source.image.translucent) {
+        if (!part.marker && !batch.depthLayer && !batch.doubleSided && !batch.forceTranslucent && !source.image.translucent) {
           if (source.layer === undefined) {
             source.layer = this.textureArrays.add(source.player?.image ?? source.image.image, source.texture.generateMipmaps, source.player?.pixels);
           }
@@ -589,8 +589,8 @@ export class Viewport {
     const key = materialKey(batch);
     if (this.materials.has(key)) return this.materials.get(key);
     const material = new THREE.MeshBasicMaterial({ vertexColors: true });
-    const { forceTranslucent, doubleSided } = batch;
-    applyTexture({ material, texture: source.texture, forceTranslucent, doubleSided },
+    const { forceTranslucent, doubleSided, depthLayer } = batch;
+    applyTexture({ material, texture: source.texture, forceTranslucent, doubleSided, depthLayer },
       { ...source.image, image: source.player?.image ?? source.image.image });
     this.materials.set(key, material);
     return material;
@@ -858,6 +858,14 @@ export class Viewport {
       position: this.camera.position.toArray(), target: this.controls.target.toArray(), projection: this.projection,
       ...(this.camera.isOrthographicCamera ? { height: 2 / this.camera.zoom } : { fov: this.camera.fov }),
     };
+  }
+
+  restoreCamera({ position, target, projection, height }) {
+    this.setCamera(position, target, projection);
+    if (this.camera.isOrthographicCamera) {
+      this.camera.zoom = 2 / height;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   blockPreviewCamera(followCamera) {

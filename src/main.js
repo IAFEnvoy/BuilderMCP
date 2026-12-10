@@ -8,16 +8,21 @@ import { isAbsolute } from '@tauri-apps/api/path';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Sortable from 'sortablejs';
 import './styles.css';
-import { blockEntityKind, defaultJigsaw, DYE_COLORS, MAX_BANNER_LAYERS } from './block-entities.js';
+import { bindBlockEntityEditor } from './block-entity-editor.js';
+import { bindColorPalette } from './color-palette.js';
 import {
   chooseStructureFiles, chooseStructureSavePath, configureMcp, connectMcp, decodeBase64, desktop, fileHost, fileInfo, hosted,
-  minecraftTranslations, PACK_ARCHIVE_FORMATS, packsOnDisk, readBrowserStructureFile, readStructureFile, safeFilename,
+  minecraftTranslations, PACK_ARCHIVE_FORMATS, packsOnDisk, readBrowserStructureFile, readStructureFile, resolveStructurePath, safeFilename,
   saveFile, saveReplayFile, saveStructureFile, structureFileInfo, STRUCTURE_FORMATS,
 } from './desktop.js';
-import { editorMcp } from './editor-mcp.js';
+import { editorMcp, isReadOnlyMcpTool } from './editor-mcp.js';
 import { bindHeaderMenus } from './header-menus.js';
+import { randomJigsawSeed } from './jigsaw-generation.js';
+import { bindJigsawTest } from './jigsaw-preview.js';
+import { runMcpJigsaw } from './jigsaw-mcp.js';
 import { mcpResourcePackSource } from './desktop.js';
 import { DEFAULT_LOCALE, ENGLISH_LOCALE, LOCALE_KEY, localeName, normalizeLocale } from './locales.js';
+import { McpSessions } from './mcp-sessions.js';
 import { dataVersionFor, minecraftVersionFor, MINECRAFT_RELEASES } from './minecraft-versions.js';
 import { ModelPreview } from './model-preview.js';
 import { BlockCatalog, loadArchive } from './resource-pack.js';
@@ -93,9 +98,11 @@ const projectClipboard = { selection: null };
 let appSettings = readAppSettings();
 let activeProject = createProjectTab(emptyProject(dataVersionFor(appSettings.minecraftVersion)), null, true);
 const projectTabs = [activeProject];
+const mcpSessions = new McpSessions(renderMcpSessions);
 let build = activeProject.scene;
 let unobserveScene;
 let catalog = new BlockCatalog([], appSettings.locale);
+const refreshColorPalette = bindColorPalette(() => catalog, state => chooseBrush(state, true));
 let officialVersion = null;
 let officialLocales = [];
 let officialLanguages = new Map();
@@ -174,13 +181,6 @@ function onClick(id, action) {
 
 function isProjectDirty(project = activeProject) {
   return project.scene.revision !== project.savedRevision;
-}
-
-function requireSavedProject(discardUnsaved = false) {
-  if (typeof discardUnsaved !== 'boolean') throw new Error('discard_unsaved must be a boolean.');
-  if (!discardUnsaved && isProjectDirty()) {
-    throw new Error('Save the current project or set discard_unsaved to true to replace it.');
-  }
 }
 
 function toggleTool(next) {
@@ -435,7 +435,6 @@ function axisInputs(id, min) {
 const originFields = axisInputs('transform-origin', -MAX_COORDINATE);
 const sizeFields = axisInputs('transform-size', 1);
 let selectionBounds;
-let inspectedBlock;
 let inspectedSelection = [];
 
 const selectionStatePanel = byId('selection-state');
@@ -525,127 +524,10 @@ selectionStateFields.addEventListener('keydown', event => {
   }
 });
 
-const entityForm = byId('block-entity-form');
-const entityFields = byId('block-entity-fields');
-const addBannerLayer = byId('banner-add-layer');
-const entityTitles = { banner: '旗帜图案', chest: '箱子战利品', jigsaw: '拼图方块参数' };
-const chestLabels = { lootTable: '战利品表 ID', lootTableSeed: '战利品种子' };
-const jigsawLabels = {
-  name: '名称', target: '目标名称', pool: '目标池', final_state: '替换为',
-  joint: '连接方式', selection_priority: '选择优先级', placement_priority: '放置优先级',
-};
-
-function bannerLayer({ pattern, color }) {
-  const row = document.createElement('div');
-  row.className = 'banner-layer';
-  const patternId = document.createElement('input');
-  patternId.name = 'pattern';
-  patternId.setAttribute('aria-label', '图案 ID');
-  patternId.setAttribute('list', 'banner-pattern-ids');
-  patternId.maxLength = 256;
-  patternId.required = true;
-  patternId.value = pattern;
-  const dye = document.createElement('select');
-  dye.setAttribute('aria-label', '图案颜色');
-  dye.append(...Object.keys(DYE_COLORS).map(name => {
-    const label = catalog.label('minecraft:' + name + '_dye');
-    return new Option(label.startsWith('block.minecraft.') ? name : label, name);
-  }));
-  dye.value = color;
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'icon-button small danger';
-  remove.setAttribute('aria-label', '移除图案');
-  remove.append(icon('trash-2'));
-  remove.addEventListener('click', () => {
-    row.remove();
-    addBannerLayer.disabled = false;
-  });
-  row.append(patternId, dye, remove);
-  return row;
-}
-
-function renderBlockEntity(block) {
-  if (inspectedBlock === block) return;
-  const previous = inspectedBlock;
-  inspectedBlock = block;
-  const kind = block && blockEntityKind(block.state.name);
-  if (kind && previous?.state.name === block.state.name && samePoint(previous.pos, block.pos) && previous.blockEntity === block.blockEntity) {
-    const joint = entityForm.elements.namedItem('joint');
-    if (joint && !block.blockEntity && joint.value === defaultJigsaw(previous.state).joint) {
-      joint.value = defaultJigsaw(block.state).joint;
-    }
-    return;
-  }
-  byId('block-entity-panel').hidden = !kind;
-  entityFields.replaceChildren();
-  if (!kind) return;
-
-  byId('block-entity-title').textContent = entityTitles[kind];
-  addBannerLayer.hidden = kind !== 'banner';
-  if (kind === 'banner') {
-    const layers = block.blockEntity?.patterns ?? [];
-    entityFields.append(...layers.map(bannerLayer));
-    addBannerLayer.disabled = layers.length >= MAX_BANNER_LAYERS;
-    return;
-  }
-  const chest = kind === 'chest';
-  const labels = chest ? chestLabels : jigsawLabels;
-  const fields = chest ? { lootTable: '', lootTableSeed: '', ...block.blockEntity } : block.blockEntity ?? defaultJigsaw(block.state);
-  for (const [key, value] of Object.entries(fields)) {
-    const field = document.createElement(key === 'joint' ? 'select' : 'input');
-    if (key === 'joint') field.append(new Option('对齐', 'aligned'), new Option('可滚动', 'rollable'));
-    else if (typeof value === 'number') {
-      field.type = 'number';
-      field.min = '-2147483648';
-      field.max = '2147483647';
-      field.step = '1';
-    } else {
-      field.maxLength = key === 'lootTableSeed' ? 20 : key === 'final_state' ? 2048 : 256;
-    }
-    if (key === 'lootTable') {
-      field.setAttribute('list', 'chest-loot-table-ids');
-      field.placeholder = '留空清除';
-    } else if (key === 'lootTableSeed') field.placeholder = '留空或 0 为随机';
-    field.required = !chest;
-    field.value = value;
-    entityFields.append(statePropertyRow(key, field, labels[key]));
-  }
-}
-
-function updateBlockEntityOptions() {
-  byId('banner-pattern-ids').replaceChildren(...catalog.bannerPatternIds().map(id => new Option(id, id)));
-  const lootTables = document.createDocumentFragment();
-  for (const id of catalog.chestLootTableIds()) lootTables.append(new Option(id, id));
-  byId('chest-loot-table-ids').replaceChildren(lootTables);
-}
-
-addBannerLayer.addEventListener('click', () => {
-  if (entityFields.children.length >= MAX_BANNER_LAYERS) return;
-  const row = bannerLayer({ pattern: 'minecraft:stripe_top', color: 'white' });
-  entityFields.append(row);
-  addBannerLayer.disabled = entityFields.children.length >= MAX_BANNER_LAYERS;
-  row.querySelector('input').focus();
-});
-
-entityForm.addEventListener('submit', event => {
-  event.preventDefault();
-  const block = inspectedBlock;
-  if (!block) return;
-  try {
-    const kind = blockEntityKind(block.state.name);
-    let entity = kind === 'banner'
-      ? { patterns: [...entityFields.children].map(row => ({
-        pattern: row.querySelector('input').value, color: row.querySelector('select').value,
-      })) }
-      : Object.fromEntries([...entityFields.querySelectorAll('input, select')].map(field =>
-        [field.name, field.type === 'number' ? field.valueAsNumber : field.value]));
-    if (kind === 'chest') {
-      if (!entity.lootTableSeed.trim()) delete entity.lootTableSeed;
-      if (!entity.lootTable.trim()) entity = null;
-    }
-    if (build.setBlocks([{ pos: block.pos, state: block.state, blockEntity: entity }])) status('已更新方块实体数据');
-  } catch (error) { handleError(error); }
+const projectEdition = (project = activeProject) => project.file?.format === 'mcstructure' ? 'bedrock' : 'java';
+const blockEntityEditor = bindBlockEntityEditor({
+  context: () => ({ scene: build, catalog, edition: projectEdition() }),
+  status, errorMessage,
 });
 
 function updateSceneLimit() {
@@ -665,6 +547,7 @@ function updateScene(change = {}) {
     byId('scene-bounds').textContent = build.bounds?.size.join(' × ') ?? '—';
     byId('minecraft-version').textContent = minecraftVersionFor(build.dataVersion) ?? '未知版本';
     byId('edition').textContent = activeProject.file?.format === 'mcstructure' ? 'Minecraft Bedrock' : 'Minecraft Java';
+    byId('jigsaw-test-result').hidden = !activeProject.jigsawTest;
     byId('select-all').disabled = !build.blocks.size;
     byId('export-image').disabled = !viewport || !build.blocks.size;
   }
@@ -675,7 +558,7 @@ function updateScene(change = {}) {
   byId('transform').hidden = !build.selection.size;
   const selected = build.selected;
   renderSelectionState(selected);
-  renderBlockEntity(selected.length === 1 ? selected[0] : null);
+  blockEntityEditor.render(selected.length === 1 ? selected[0] : null);
   const bounds = boundsOf(selected);
   if (bounds && (!selectionBounds || !samePoint(bounds.min, selectionBounds.min) || !samePoint(bounds.size, selectionBounds.size))) {
     originFields.forEach((input, index) => { input.value = bounds.min[index]; });
@@ -794,8 +677,9 @@ function clickScene(hit, event) {
   } catch (error) { handleError(error); }
 }
 
-function applyHistory(action) {
-  if (!build[action]()) return false;
+function applyHistory(action, project = activeProject) {
+  if (!project.scene[action]()) return false;
+  if (project !== activeProject) return true;
   firstCorner = null;
   viewport?.setHover(null);
   status(action === 'undo' ? '已撤销' : '已重做');
@@ -835,8 +719,12 @@ function updateReplayControls() {
   headerMenus.refresh();
 }
 
-function startRecording() {
+function startRecording(project = activeProject) {
   if (!viewport) throw new Error('三维视图不可用。');
+  if (project !== activeProject) {
+    project.recording ??= { blocks: new Map(project.scene.blocks), steps: [] };
+    return recordingInfo(project.recording);
+  }
   if (playback || activeReplayExport) throw new Error('请等回放或导出结束后再录制。');
   if (!recording) {
     // Scene edits replace block records. Keep the starting map and reuse its block data.
@@ -844,10 +732,21 @@ function startRecording() {
     status('已开始录制方块编辑');
     updateReplayControls();
   }
-  return { recording: true, initialBlockCount: recording.blocks.size, stepCount: recording.steps.length };
+  return recordingInfo(recording);
 }
 
-function stopRecording() {
+function recordingInfo(take) {
+  return { recording: true, initialBlockCount: take.blocks.size, stepCount: take.steps.length };
+}
+
+function stopRecording(project = activeProject) {
+  if (project !== activeProject) {
+    const take = project.recording;
+    const stepCount = take?.steps.length ?? 0;
+    if (stepCount) project.lastRecording = take;
+    project.recording = null;
+    return { recording: false, stopped: Boolean(take), stepCount, hasReplay: Boolean(project.lastRecording) };
+  }
   if (!recording) return { recording: false, stopped: false, stepCount: 0, hasReplay: Boolean(lastRecording) };
   const stepCount = recording.steps.length;
   if (stepCount) lastRecording = recording;
@@ -1095,16 +994,25 @@ async function guardWindowClose() {
 
 function projectInfo(project = activeProject) {
   const { scene, file } = project;
+  const owner = mcpSessions.owner(project);
   return {
-    name: scene.name, minecraftVersion: minecraftVersionFor(scene.dataVersion),
+    projectId: project.id, name: scene.name, minecraftVersion: minecraftVersionFor(scene.dataVersion),
     dataVersion: scene.dataVersion, blockCount: scene.blocks.size,
     path: file?.path ?? null, format: file?.format ?? null, dirty: isProjectDirty(project),
+    mcpOwner: owner ? { id: owner.id, name: owner.name } : null,
   };
 }
 
 function createProjectTab(project, file = null, placeholder = false) {
   const scene = new BuildScene(project, projectClipboard, appSettings.blockLimit);
-  return { scene, file, placeholder, savedRevision: scene.revision };
+  const tab = { id: crypto.randomUUID(), scene, file, placeholder, savedRevision: scene.revision };
+  scene.onChange(({ changes, reset, side }) => {
+    if (tab === activeProject || !tab.controls) return;
+    if (reset) tab.recording = tab.lastRecording = null;
+    else if (changes?.size) tab.recording?.steps.push({ changes, side });
+    updateProjectTab(tab);
+  });
+  return tab;
 }
 
 function filePathKey(path) {
@@ -1118,11 +1026,15 @@ function findOpenProject(path, projects = projectTabs) {
 }
 
 function updateProjectTab(project) {
-  const { name, path, dirty } = projectInfo(project);
-  const { select, label, dot, close } = project.controls;
+  const { name, path, dirty, mcpOwner } = projectInfo(project);
+  const { item, select, label, dot, takeover, close } = project.controls;
   const title = path ? fileInfo(path).filename : name;
   label.textContent = title;
-  select.title = path ? `${name}\n${path}` : name;
+  takeover.hidden = !mcpOwner;
+  item.toggleAttribute('data-mcp-owned', Boolean(mcpOwner));
+  takeover.title = mcpOwner ? `MCP 接管 · ${mcpOwner.name} (${mcpOwner.id.slice(0, 8)})` : '';
+  takeover.setAttribute('aria-label', takeover.title);
+  select.title = [name, path, takeover.title].filter(Boolean).join('\n');
   dot.hidden = !dirty;
   close.setAttribute('aria-label', `关闭 ${title}`);
 }
@@ -1140,14 +1052,17 @@ function createProjectTabControls(project) {
   const dot = document.createElement('span');
   dot.className = 'dirty-dot';
   dot.title = '有未保存的修改';
-  select.append(icon('file-box'), label, dot);
+  const takeover = document.createElement('span');
+  takeover.className = 'project-tab-mcp';
+  takeover.textContent = 'MCP';
+  select.append(icon('file-box'), label, dot, takeover);
   const close = document.createElement('button');
   close.className = 'icon-button small project-tab-close';
   close.title = '关闭项目';
   close.append(icon('x'));
   close.addEventListener('click', () => closeProjectTab(project).catch(handleError));
   item.append(select, close);
-  return { item, select, label, dot, close };
+  return { item, select, label, dot, takeover, close };
 }
 
 function renderProjectTabs() {
@@ -1178,10 +1093,11 @@ function observeScene() {
   });
 }
 
-function activateProject(project) {
+function activateProject(project, restoreCamera = false) {
   if (project === activeProject) return;
   cancelReplayExport('切换项目已取消回放导出');
   stopPlayback();
+  activeProject.camera = viewport?.cameraInfo();
   activeProject.recording = recording;
   activeProject.lastRecording = lastRecording;
   activeProject = project;
@@ -1189,27 +1105,129 @@ function activateProject(project) {
   recording = project.recording ?? null;
   lastRecording = project.lastRecording ?? null;
   viewport?.setBuild(build);
-  viewport?.frame();
+  if (viewport && project.camera && (restoreCamera || mcpSessions.owner(project))) {
+    viewport.restoreCamera(project.camera);
+    updateProjectionButtons();
+  } else viewport?.frame();
   observeScene();
   brushPopover.hidePopover();
   byId('project-dialog').close();
   headerMenus.close();
   firstCorner = null;
   selectionBounds = undefined;
-  inspectedBlock = undefined;
   renderProjectTabs();
+  renderJigsawTestResult(project.jigsawTest);
   updateScene();
   updateReplayControls();
   status(tools[tool]);
 }
 
-function replacePlaceholder() {
-  const { placeholder, scene, file } = activeProject;
-  return projectTabs.length === 1 && placeholder && !file && scene.lastRevision === 1;
+function renderJigsawTestResult(result) {
+  if (!result) return;
+  const { seed, pieces, warnings, blockCount } = result;
+  byId('jigsaw-test-result-summary').textContent =
+    `种子 ${seed} · ${pieces.length} 个模板组 · ${blockCount.toLocaleString()} 个方块`;
+  const items = [
+    ...warnings,
+    ...pieces.map(piece => `${piece.templates.join(' + ')} · 深度 ${piece.depth} · ${piece.rotation}° · [${piece.origin.join(', ')}]`),
+  ];
+  byId('jigsaw-test-result-details').replaceChildren(...items.map(text => {
+    const item = document.createElement('li');
+    item.textContent = text;
+    return item;
+  }));
 }
 
-function appendProject(project, replace = false) {
-  if (replace || replacePlaceholder()) projectTabs.splice(projectTabs.indexOf(activeProject), 1, project);
+function currentJigsawTemplate(project, connector) {
+  if (projectEdition(project) !== 'java') return null;
+  const { scene } = project;
+  const bounds = scene.bounds;
+  if (!bounds) return null;
+  const blocks = [...scene.blocks.values()];
+  if (!blocks.some(block => block.state.name === 'minecraft:jigsaw')) return null;
+  const relative = pos => pos.map((value, axis) => value - bounds.min[axis]);
+  const selected = scene.selected;
+  const start = connector ?? (selected.length === 1 && selected[0].state.name === 'minecraft:jigsaw' ? selected[0].pos : null);
+  if (start && scene.blocks.get(cellKey(start))?.state.name !== 'minecraft:jigsaw') {
+    throw new Error('起点坐标必须指向当前项目中的拼图方块。');
+  }
+  return {
+    name: scene.name, size: bounds.size, dataVersion: scene.dataVersion,
+    blocks: blocks.map(block => ({ ...block, pos: relative(block.pos) })),
+    selected: start ? relative(start) : null,
+  };
+}
+
+function showJigsawResult({ project, pieces, warnings, seed, bounds, reroll }, session, previous) {
+  const reuse = previous && !previous.file && previous.scene.revision === previous.jigsawTest.revision;
+  const tab = reuse ? previous : createProjectTab(project);
+  tab.jigsawTest = { pieces, warnings, seed, blockCount: project.blocks.length, reroll };
+  if (reuse) {
+    tab.scene.load(project);
+    tab.savedRevision = tab.scene.revision;
+    activateProject(tab);
+    renderJigsawTestResult(tab.jigsawTest);
+    updateProjectTab(tab);
+  } else appendProject(tab, null);
+  tab.jigsawTest.revision = tab.scene.revision;
+  if (session) mcpSessions.claim(session, tab);
+  frame('isometric');
+  status(`生成测试 · ${pieces.length} 个模板组 · ${project.blocks.length.toLocaleString()} 个方块`);
+  return { project: projectInfo(tab), seed, bounds, pieceCount: pieces.length, pieces, warnings };
+}
+
+async function rerollJigsaw(project, seed, signal) {
+  const { reroll } = project.jigsawTest ?? {};
+  if (!reroll) throw new Error('当前项目不是可重掷的结构生成预览。');
+  return { ...await reroll(seed ?? randomJigsawSeed(), signal), reroll };
+}
+
+function testMcpJigsawGeneration(args, project, session) {
+  return projectAction(() => withFileProgress('正在生成结构预览', async report => {
+    checkMcpViewSwitch();
+    const { reroll = false, seed, ...source } = args;
+    if (typeof reroll !== 'boolean') throw new Error('reroll must be a boolean.');
+    if (reroll && Object.keys(source).length) throw new Error('For a reroll, pass only reroll and optionally seed.');
+    const previousClaim = session.project;
+    if (reroll && session.requiresClaim && !previousClaim) throw new Error('Claim the preview project before rerolling.');
+    if (reroll) mcpSessions.checkAvailable(session, project);
+    await report(args.structure_id ?? args.start_pool ?? args.start_template ?? '拼图生成测试', '读取输入并拼接模板');
+    const signal = AbortSignal.timeout(105_000);
+    const result = reroll ? await rerollJigsaw(project, seed, signal) : await runMcpJigsaw({ ...source, seed }, {
+      currentTemplate: connector => currentJigsawTemplate(project, connector),
+      signal,
+    });
+    signal.throwIfAborted();
+    if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
+    mcpSessions.get(session.id);
+    if (session.project !== previousClaim) throw new Error('The project claim changed during generation.');
+    if (reroll) mcpSessions.checkAvailable(session, project);
+    checkMcpViewSwitch();
+    return showJigsawResult(result, session, reroll ? project : undefined);
+  }));
+}
+
+function checkMcpViewSwitch(project) {
+  if (project !== activeProject && replayViewLocked()) {
+    throw new Error('Finish or stop the active replay before switching the viewport to another project.');
+  }
+}
+
+function activateMcpProject(project) {
+  checkMcpViewSwitch(project);
+  activateProject(project, true);
+}
+
+function replacePlaceholder() {
+  const { placeholder, scene, file } = activeProject;
+  return projectTabs.length === 1 && placeholder && !file && scene.lastRevision === 1 && !mcpSessions.owner(activeProject);
+}
+
+function appendProject(project, replaced = replacePlaceholder() ? activeProject : null) {
+  if (replaced) {
+    mcpSessions.release(mcpSessions.owner(replaced));
+    projectTabs.splice(projectTabs.indexOf(replaced), 1, project);
+  }
   else projectTabs.push(project);
   activateProject(project);
 }
@@ -1218,6 +1236,7 @@ function closeProjectTab(project) {
   return projectAction(async () => {
     if (!await confirmProjectClose('关闭项目', project)) return;
     const index = projectTabs.indexOf(project);
+    mcpSessions.release(mcpSessions.owner(project));
     projectTabs.splice(index, 1);
     if (project === activeProject) {
       if (!projectTabs.length) projectTabs.push(createProjectTab(emptyProject(newProjectDataVersion()), null, true));
@@ -1230,10 +1249,12 @@ function newProjectDataVersion() {
   return dataVersionFor(appSettings.minecraftVersion) ?? build.dataVersion;
 }
 
-function newProject(name, dataVersion = newProjectDataVersion(), replace = false) {
+function newProject(name, dataVersion = newProjectDataVersion(), session, discardUnsaved = false) {
   const project = emptyProject(dataVersion);
   if (name !== undefined) project.name = name;
-  appendProject(createProjectTab(project), replace);
+  const tab = createProjectTab(project);
+  appendProject(tab, discardUnsaved && session?.project ? session.project : undefined);
+  if (session) mcpSessions.claim(session, tab);
   status('已新建项目');
   return projectInfo();
 }
@@ -1247,22 +1268,35 @@ async function readProjectTab(source, report, position = '') {
   return createProjectTab(file.project, { path: file.path, format: file.format });
 }
 
-function openProjectTabs(sources) {
+function openProjectTabs(sources, { session, reload = false } = {}) {
   return withFileProgress('正在打开项目', async report => {
     const opened = new Set();
     const added = [];
     const failed = [];
     for (const [index, source] of sources.entries()) {
-      const path = typeof source === 'string' ? source : null;
+      const requestedPath = typeof source === 'string' ? source : null;
       try {
+        const path = requestedPath ? await resolveStructurePath(requestedPath) : null;
         const existing = findOpenProject(path) ?? findOpenProject(path, added);
-        if (existing) { opened.add(existing); continue; }
+        if (existing) {
+          if (session) mcpSessions.checkAvailable(session, existing);
+          if (reload) {
+            checkMcpViewSwitch(existing);
+            const replacement = await readProjectTab(path, report);
+            mcpSessions.checkAvailable(session, existing);
+            if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
+            existing.scene.load(replacement.scene.snapshot());
+            existing.savedRevision = existing.scene.revision;
+          }
+          opened.add(existing);
+          continue;
+        }
         const position = sources.length > 1 ? ` · ${index + 1} / ${sources.length}` : '';
-        const project = await readProjectTab(source, report, position);
+        const project = await readProjectTab(path ?? source, report, position);
         added.push(project);
         opened.add(project);
       } catch (error) {
-        failed.push({ file: path ?? source.name, error: errorMessage(error) });
+        failed.push({ file: requestedPath ?? source.name, error: errorMessage(error) });
       }
     }
     if (opened.size) {
@@ -1270,10 +1304,16 @@ function openProjectTabs(sources) {
       if (first !== activeProject) {
         await report(first.file.path ? fileInfo(first.file.path).filename : first.scene.name, '构建三维视图');
       }
+      if (session) {
+        if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
+        mcpSessions.checkAvailable(session, first);
+        checkMcpViewSwitch(first);
+      }
       if (replacePlaceholder()) projectTabs.pop();
       for (const project of added) projectTabs.push(project);
       if (first === activeProject) renderProjectTabs();
       else activateProject(first);
+      if (session) mcpSessions.claim(session, first);
       status(`已打开 ${opened.size} 个项目${failed.length ? ` · ${failed.length} 个失败` : ''}`);
     }
     return { projects: [...opened].map(projectInfo), failed, active: projectInfo() };
@@ -1288,31 +1328,18 @@ function openEditorProjects(choose) {
   });
 }
 
-function openMcpProject({ path, paths, discard_unsaved }) {
+function openMcpProject({ path, paths, discard_unsaved }, session) {
   return projectAction(async () => {
     if (paths !== undefined) {
       if (path !== undefined || !Array.isArray(paths) || !paths.length || paths.length > 32 ||
         paths.some(file => typeof file !== 'string' || !file.trim())) throw new Error('Provide 1–32 file paths in paths, or one path.');
-      return openProjectTabs(paths);
+      return openProjectTabs(paths, { session });
     }
     structureFileInfo(path);
     if (discard_unsaved !== undefined && typeof discard_unsaved !== 'boolean') throw new Error('discard_unsaved must be a boolean.');
-    return withFileProgress('正在打开项目', async report => {
-      const filename = fileInfo(path).filename;
-      const existing = findOpenProject(path);
-      if (existing && (existing !== activeProject || !discard_unsaved)) {
-        if (existing !== activeProject) await report(filename, '构建三维视图');
-        activateProject(existing);
-        return projectInfo();
-      }
-      requireSavedProject(discard_unsaved);
-      const project = await readProjectTab(path, report);
-      await report(filename, '构建三维视图');
-      requireSavedProject(discard_unsaved);
-      appendProject(project, true);
-      status('已打开 .' + project.file.format + ' · ' + build.blocks.size.toLocaleString() + ' 个方块');
-      return projectInfo();
-    });
+    const { projects, failed } = await openProjectTabs([path], { session, reload: discard_unsaved });
+    if (failed.length) throw new Error(failed[0].error);
+    return projects[0];
   });
 }
 
@@ -1334,11 +1361,16 @@ function writeStructure(scene, path, format, overwrite, { preserveOrigin = true 
 }
 
 async function writeProject(project, path, format, overwrite) {
+  if (path) {
+    path = await resolveStructurePath(path);
+    requireUnusedSavePath(path, project);
+  }
   const { saved, revision, blockCount } = await writeStructure(project.scene, path, format, overwrite);
-  project.file = { path: fileHost ? saved.path : null, format: saved.format };
+  project.file = { path: fileHost ? await resolveStructurePath(saved.path) : null, format: saved.format };
   project.savedRevision = revision;
   if (project === activeProject) updateScene();
   else updateProjectTab(project);
+  renderMcpSessions();
   toast('已保存 .' + saved.format);
   return { ...saved, blockCount };
 }
@@ -1363,9 +1395,9 @@ function saveProject(asFormat) {
   return projectAction(() => saveCurrentProject(asFormat));
 }
 
-function saveMcpProject({ path, format, overwrite }) {
+function saveMcpProject({ path, format, overwrite }, project) {
   return projectAction(() => {
-    const { file } = activeProject;
+    const { file } = project;
     const explicitFile = path === undefined ? null : structureFileInfo(path);
     if (format !== undefined && !STRUCTURE_FORMATS.includes(format)) throw new Error(`Choose a format from ${STRUCTURE_FORMATS.join(', ')}.`);
     if (overwrite !== undefined && typeof overwrite !== 'boolean') throw new Error('overwrite must be a boolean.');
@@ -1376,8 +1408,7 @@ function saveMcpProject({ path, format, overwrite }) {
     const currentPath = file?.format === selectedFormat ? file.path : null;
     const target = path ?? currentPath;
     const replace = overwrite ?? (path === undefined && Boolean(target));
-    requireUnusedSavePath(target, activeProject);
-    return writeProject(activeProject, target, selectedFormat, replace);
+    return writeProject(project, target, selectedFormat, replace);
   });
 }
 
@@ -1393,13 +1424,14 @@ function updateCatalog() {
   modelPreview.setCatalog();
   chooseBrush(brush && catalog.blocks.has(brush.name) ? brush : null, false, brushEntity);
   renderSelectionState(build.selected, true);
-  updateBlockEntityOptions();
+  blockEntityEditor.updateOptions();
   viewport?.setCatalog(catalog);
   const selectedModId = modIdFilter.value;
   renderModIds();
   if (modIdFilter.value !== selectedModId) resetPalette();
   else renderPalette(false);
   renderLanguages();
+  void refreshColorPalette();
   void loadOfficialLanguage();
 }
 
@@ -1433,6 +1465,7 @@ function updateNames() {
   renderSelectedBlock(inspectedSelection);
   renderPalette(false);
   renderLanguages();
+  void refreshColorPalette();
 }
 
 async function loadOfficialLanguage() {
@@ -1984,6 +2017,16 @@ byId('app-settings-form').addEventListener('submit', event => {
 
 onClick('project-new', () => projectAction(() => newProject()));
 onClick('project-open', () => openEditorProjects(chooseStructureFiles));
+onClick('open-jigsaw-test', bindJigsawTest({
+  currentTemplate: () => currentJigsawTemplate(activeProject),
+  showResult: result => projectAction(() => showJigsawResult(result)),
+}));
+onClick('jigsaw-test-reroll', () => projectAction(() => withFileProgress('正在重掷结构预览', async report => {
+  const project = activeProject;
+  await report(project.scene.name, '用新种子拼接模板');
+  const result = await rerollJigsaw(project, undefined, AbortSignal.timeout(105_000));
+  showJigsawResult(result, undefined, project);
+})));
 onClick('project-save', () => saveProject());
 onClick('project-close', () => closeProjectTab(activeProject));
 onClick('project-settings', projectSettings);
@@ -2044,6 +2087,40 @@ if (hosted) {
 }
 onClick('help', () => byId('help-dialog').showModal());
 
+function renderMcpSessions() {
+  for (const project of projectTabs) if (project.controls) updateProjectTab(project);
+  const sessions = mcpSessions.all;
+  byId('mcp-session-count').textContent = sessions.length.toLocaleString();
+  byId('mcp-session-empty').hidden = Boolean(sessions.length);
+  const list = byId('mcp-session-list');
+  list.replaceChildren(...sessions.map(session => {
+    const row = document.createElement('li');
+    const details = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = session.name;
+    name.title = [session.name, session.version].filter(Boolean).join(' ');
+    const summary = document.createElement('small');
+    const { project } = session;
+    summary.textContent = [session.id.slice(0, 8), project ? (project.file?.path ? fileInfo(project.file.path).filename : project.scene.name) : '未接管项目'].join(' · ');
+    summary.title = [session.id, project?.file?.path ?? project?.scene.name].filter(Boolean).join('\n');
+    details.append(name, summary);
+    row.append(details);
+    if (project) {
+      const release = document.createElement('button');
+      release.className = 'button subtle';
+      release.type = 'button';
+      release.textContent = '释放接管';
+      release.setAttribute('aria-label', `释放 ${session.name} 的接管`);
+      release.addEventListener('click', () => {
+        mcpSessions.release(session);
+        list.focus();
+      });
+      row.append(release);
+    }
+    return row;
+  }));
+}
+
 function renderMcp(resetPort = false) {
   const online = Boolean(mcp.url && !mcp.error);
   const accessMode = mcpAccessModes[mcpAccess];
@@ -2070,6 +2147,7 @@ function renderMcp(resetPort = false) {
   const permission = byId('mcp-allow-pack-import');
   permission.checked = allowMcpPackImport;
   permission.disabled = !online || mcpAccess !== 'read_write' || mcpSettingsBusy;
+  renderMcpSessions();
 }
 
 function receiveMcpStatus(current) {
@@ -2100,6 +2178,7 @@ async function applyMcpSettings(update) {
       feedback.classList.remove('error');
       feedback.hidden = false;
     }
+    if (mcpAccess !== 'read_write') mcpSessions.releaseAll();
   } catch (error) {
     feedback.textContent = errorMessage(error);
     feedback.classList.add('error');
@@ -2253,53 +2332,91 @@ if (desktop || hosted) {
       access: () => mcpAccess,
       importResourcePack: importMcpResourcePack,
       applyHistory,
-      copySelection,
       startRecording,
       stopRecording,
-      exportReplay,
+      exportReplay: (args, project) => projectAction(() => {
+        activateMcpProject(project);
+        return exportReplay(args);
+      }),
       getReplayExport,
-      newProject: ({ name, minecraft_version, data_version, discard_unsaved }) => projectAction(() => {
-        requireSavedProject(discard_unsaved);
-        const dataVersion = minecraft_version === undefined ? data_version : dataVersionFor(minecraft_version);
+      claimProject: ({ project_id }, session) => {
+        if (projectBusy) throw new Error('Another project file operation is in progress.');
+        const project = project_id === undefined ? activeProject : projectTabs.find(tab => tab.id === project_id);
+        if (!project) throw new Error('Unknown project_id. Use get_scene to list the open projects.');
+        mcpSessions.claim(session, project);
+        return projectInfo(project);
+      },
+      releaseProject: session => ({ released: mcpSessions.release(session) }),
+      newProject: ({ name, minecraft_version, data_version, discard_unsaved = false }, session) => projectAction(() => {
+        if (typeof discard_unsaved !== 'boolean') throw new Error('discard_unsaved must be a boolean.');
+        checkMcpViewSwitch();
+        const dataVersion = minecraft_version === undefined ? data_version ?? session.project?.scene.dataVersion : dataVersionFor(minecraft_version);
         if (minecraft_version !== undefined && dataVersion === undefined) {
           throw new Error('Choose a supported Minecraft Java release, e.g. 1.21.1.');
         }
-        return newProject(name, dataVersion, true);
+        return newProject(name, dataVersion, session, discard_unsaved);
       }),
       openProject: openMcpProject,
+      testJigsawGeneration: testMcpJigsawGeneration,
       saveProject: saveMcpProject,
       exportStructure: (scene, format) => projectAction(async () => {
         const { saved } = await writeStructure(scene, null, format, false, { preserveOrigin: false });
         return saved;
       }),
-      cameraInfo: () => viewport?.cameraInfo() ?? null,
-      setCamera: (position, target, projection) => {
+      cameraInfo: project => (project === activeProject ? viewport?.cameraInfo() : project?.camera) ?? null,
+      setCamera: (position, target, projection, project) => {
         if (!viewport) throw new Error('The viewport is unavailable.');
+        activateMcpProject(project);
         viewport.setCamera(position, target, projection);
         focusPreset = DEFAULT_CAMERA_PRESET;
         updateProjectionButtons();
       },
-      setProjection: projection => {
+      setProjection: (projection, project) => {
         if (!viewport) throw new Error('The viewport is unavailable.');
+        activateMcpProject(project);
         setProjection(projection);
       },
-      frame: (preset, projection) => {
+      frame: (preset, projection, project) => {
         if (!viewport) throw new Error('The viewport is unavailable.');
+        activateMcpProject(project);
         frame(preset, projection);
       },
-      capture: (width, options) => {
+      capture: (width, options, project) => projectAction(() => {
         if (!viewport) throw new Error('The viewport is unavailable.');
+        activateMcpProject(project);
         return viewport.capture(width, options);
-      },
-      renderBlockStates: (states, followCamera) => {
+      }),
+      renderBlockStates: (states, followCamera, project) => {
         if (!viewport) throw new Error('The viewport is unavailable.');
+        if (followCamera && project !== activeProject) {
+          if (projectBusy) throw new Error('Another project file operation is in progress.');
+          activateMcpProject(project);
+        }
         return modelPreview.renderBlockStates(catalog, states, viewport.blockPreviewCamera(followCamera));
       },
       packs: () => [...packs.values()].map(({ id, name, kind, data }) => ({ id, name, kind, loaded: Boolean(data) })),
       catalog: () => catalog,
+      edition: projectEdition,
       status,
     };
-    receiveMcpStatus(await connectMcp(editorMcp(() => build, editor)));
+    const call = editorMcp(() => build, editor);
+    const managesProject = new Set(['claim_project', 'release_project', 'new_project', 'open_project', 'test_jigsaw_generation', 'import_resource_pack']);
+    receiveMcpStatus(await connectMcp(async (name, args, sessionId) => {
+      const session = mcpSessions.get(sessionId);
+      const project = session.project ?? activeProject;
+      const write = mcpAccess === 'read_write' && !isReadOnlyMcpTool(name) && !managesProject.has(name);
+      if (write) {
+        if (projectBusy) throw new Error('Another project file operation is in progress.');
+        if (session.requiresClaim) throw new Error('This session needs a project. Call claim_project, open_project, or new_project.');
+        mcpSessions.checkAvailable(session, project);
+      }
+      const result = await call(name, args, { session, project });
+      if (write && !session.project && !session.requiresClaim && mcpAccess === 'read_write' &&
+        projectTabs.includes(project) && mcpSessions.all.includes(session)) {
+        mcpSessions.claim(session, project);
+      }
+      return result;
+    }, entries => mcpSessions.sync(entries)));
     if (mcp.error) mcp.error = `MCP 启动失败。${mcp.error}`;
   } catch (error) { mcp = { url: '', error: errorMessage(error) }; }
   renderMcp(true);

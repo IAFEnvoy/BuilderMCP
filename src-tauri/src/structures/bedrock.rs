@@ -1,7 +1,9 @@
 use super::{
     BUILDER_METADATA_TAG, MAX_STRUCTURE_BYTES, NBT_LIMITS, PlacedBlock, Structure,
     add_region_blocks, build_region, builder_metadata, nbt_compound, nbt_list, nbt_position,
-    nbt_vector, structure_limits,
+    nbt_vector,
+    raw_nbt::{self, Edition, RawNbt},
+    structure_limits,
 };
 use flate2::bufread::ZlibDecoder;
 use nucleation::{
@@ -189,7 +191,7 @@ pub(super) fn decode(
     let mut structure = unpack_structure(&mut root, version)?;
     structure.remove("entities");
     let palette = compound_mut(compound_mut(&mut structure, "palette")?, "default")?;
-    palette.remove("block_position_data");
+    let position_data = palette.remove("block_position_data");
     let palette = palette
         .get("block_palette")
         .and_then(nbt_list)
@@ -225,16 +227,36 @@ pub(super) fn decode(
     ]))?;
     let schematic = from_mcstructure_bounded(&data, &limits)
         .map_err(|error| format!("无法读取基岩版结构。{error}"))?;
-    add_region_blocks(&schematic.default_region, origin, blocks)?;
+    add_region_blocks(&schematic.default_region, origin, blocks, java_version)?;
     // A Bedrock dry block and a waterlogged block share a palette entry.
-    for PlacedBlock { pos, state, .. } in blocks.values_mut() {
+    for PlacedBlock {
+        pos,
+        state,
+        raw_nbt,
+        ..
+    } in blocks.values_mut()
+    {
         let local = std::array::from_fn(|axis| pos[axis] - origin[axis]);
-        if waterlogged.contains(&block_index(local, size)) {
+        let index = block_index(local, size);
+        if waterlogged.contains(&index) {
             state.properties.insert("waterlogged".into(), "true".into());
         } else if state.name.starts_with("minecraft:")
             && let Some(value) = state.properties.get_mut("waterlogged")
         {
             *value = "false".into();
+        }
+        if let Some(tag) = position_data
+            .as_ref()
+            .and_then(NbtValue::as_compound)
+            .and_then(|entries| entries.get(&index.to_string()))
+            .and_then(NbtValue::as_compound)
+            .and_then(|entry| entry.get("block_entity_data"))
+            .and_then(NbtValue::as_compound)
+        {
+            *raw_nbt = Some(Box::new(RawNbt::from_nbt(
+                Edition::Bedrock,
+                &raw_nbt::payload(tag, false),
+            )));
         }
     }
     Ok((name, java_version))
@@ -266,6 +288,33 @@ pub(super) fn encode(
 
     let structure = compound_mut(&mut root, "structure")?;
     let palette = compound_mut(compound_mut(structure, "palette")?, "default")?;
+    let mut position_data = NbtMap::new();
+    for block in blocks {
+        if let Some(raw) = block
+            .raw_nbt
+            .as_ref()
+            .filter(|raw| raw.edition == Edition::Bedrock)
+        {
+            let local = std::array::from_fn(|axis| block.pos[axis] - min[axis]);
+            let mut tag = raw.to_nbt()?;
+            for (axis, coordinate) in ["x", "y", "z"].into_iter().zip(local) {
+                tag.insert(axis.into(), NbtValue::Int(coordinate));
+            }
+            position_data.insert(
+                block_index(local, size).to_string(),
+                NbtValue::Compound(nbt_compound([(
+                    "block_entity_data",
+                    NbtValue::Compound(tag),
+                )])),
+            );
+        }
+    }
+    if position_data.iter().next().is_some() {
+        palette.insert(
+            "block_position_data".into(),
+            NbtValue::Compound(position_data),
+        );
+    }
     let Some(NbtValue::List(palette)) = palette.get_mut("block_palette") else {
         return Err(INVALID.into());
     };

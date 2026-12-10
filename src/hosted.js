@@ -36,9 +36,13 @@ export async function hostRequest(method, params = {}) {
 }
 
 /** 读取宿主机器上的文件。 */
-export async function readHostFile(path) {
+export async function readHostFile(path, maxBytes) {
   const response = await fetch(endpoint('file') + '?path=' + encodeURIComponent(path));
   if (!response.ok) throw new Error(await readError(response));
+  if (maxBytes !== undefined && Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel();
+    throw new Error('结构生成资源超过允许大小。');
+  }
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -68,11 +72,16 @@ export function hostMinecraftTranslations(version, locale) {
 }
 
 /** 通过 SSE 接收插件推送的 MCP 调用，并回传结果。 */
-export async function connectHostedMcp(dispatch) {
+export async function connectHostedMcp(dispatch, onSessions) {
   const status = await hostRequest('status');
   const source = new EventSource(new URL('events', location.href).href);
   const queue = [];
   let busy = Promise.resolve();
+  source.addEventListener('sessions', event => {
+    try { onSessions(JSON.parse(event.data)); }
+    catch (error) { console.error('MCP session update failed', error); }
+  });
+  source.addEventListener('error', () => onSessions([]));
   source.addEventListener('message', event => {
     let request;
     try { request = JSON.parse(event.data); }
@@ -82,7 +91,7 @@ export async function connectHostedMcp(dispatch) {
       const current = queue.shift();
       if (!current) return;
       let reply;
-      try { reply = { value: await dispatch(current.name, current.arguments) }; }
+      try { reply = { value: await dispatch(current.name, current.arguments, current.sessionId) }; }
       catch (error) { reply = { error: error instanceof Error ? error.message : String(error) }; }
       await hostRequest('mcp.reply', { id: current.id, ...reply }).catch(error => console.error('MCP reply failed', error));
     }).catch(error => console.error('MCP dispatch failed', error));

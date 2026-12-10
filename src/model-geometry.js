@@ -332,18 +332,18 @@ export function buildGeometry(catalog, part, tint = white, flatLight = false, pa
   const rotation = modelRotation(part);
   const uvTransforms = uvlock ? Object.fromEntries(faces.map(face => [face, lockUv(face, rotation)])) : {};
   const batches = new Map();
+  const faceLayers = model.elements.length > 1 ? new Map() : null;
   for (const [elementIndex, element] of model.elements.entries()) {
     if (!validBounds(element)) continue;
-    const { from, to } = element;
+    const { from, to, shade_direction_override: shadeDirection } = element;
     const transform = elementTransform(element.rotation);
+    // Minecraft uses the override as a world direction, even when the model is rotated.
+    const shadeNormal = faces.includes(shadeDirection) ? new THREE.Vector3(...normals[shadeDirection]) : null;
     for (const [faceIndex, direction] of faces.entries()) {
       const face = element.faces?.[direction];
       if (!face) continue;
       const patch = patches?.get(elementIndex * faces.length + faceIndex);
       if (patch === false) continue;
-      const material = faceMaterial(catalog, model, face, patch?.sheet);
-      const batch = geometryBatch(batches, material);
-      const start = batch.position.length / 3;
       const vertices = corners[direction].map(bits => {
         const vector = new THREE.Vector3(...bits.map((high, i) => high ? to[i] : from[i]));
         if (transform) vector.applyMatrix4(transform);
@@ -351,9 +351,20 @@ export function buildGeometry(catalog, part, tint = white, flatLight = false, pa
       });
       const normal = vertices[1].clone().sub(vertices[0]).cross(vertices[2].clone().sub(vertices[0])).normalize();
       if (normal.lengthSq() === 0) continue;
-      const shade = 0.48 + 0.51 * Math.max(0, normal.y) + 0.25 * Math.max(0, normal.z) + 0.13 * Math.abs(normal.x) + 0.08 * Math.max(0, -normal.z);
+      const { x, y, z } = shadeNormal ?? normal;
+      const shade = 0.48 + 0.51 * Math.max(0, y) + 0.25 * Math.max(0, z) + 0.13 * Math.abs(x) + 0.08 * Math.max(0, -z);
       const emission = Number.isFinite(element.light_emission) ? Math.min(element.light_emission, 15) / 15 : 0;
       const light = flatLight || element.shade === false ? 1 : Math.max(shade, emission);
+      let depthLayer = 0;
+      if (faceLayers) {
+        // Grass side overlays repeat the base vertices in the same winding.
+        const key = vertices.map(({ x, y, z }) => `${x},${y},${z}`).join(',');
+        depthLayer = faceLayers.get(key) ?? 0;
+        faceLayers.set(key, depthLayer + 1);
+      }
+      const material = faceMaterial(catalog, model, face, patch?.sheet);
+      const batch = geometryBatch(batches, depthLayer ? { ...material, depthLayer } : material);
+      const start = batch.position.length / 3;
       const tinted = material !== missingMaterial && Number.isInteger(face.tintindex) && face.tintindex >= 0;
       const faceTint = tinted ? (Array.isArray(tint) ? tint[face.tintindex] ?? white : tint) : white;
       const color = faceTint.clone().multiplyScalar(light);
@@ -378,13 +389,14 @@ export function buildGeometry(catalog, part, tint = white, flatLight = false, pa
   return finishBatches(batches);
 }
 
-export function materialKey({ texture, forceTranslucent, doubleSided }) {
-  if (doubleSided) return `${texture}|${Boolean(forceTranslucent)}|double-sided`;
-  return forceTranslucent ? `${texture}|translucent` : texture;
+export function materialKey({ texture, forceTranslucent, doubleSided, depthLayer }) {
+  const key = doubleSided ? `${texture}|${Boolean(forceTranslucent)}|double-sided`
+    : forceTranslucent ? `${texture}|translucent` : texture;
+  return depthLayer ? `${String(key)}|depth:${depthLayer}` : key;
 }
 
 export function applyTexture(entry, { image, translucent, missing }) {
-  const { material, texture, forceTranslucent, doubleSided } = entry;
+  const { material, texture, forceTranslucent, doubleSided, depthLayer } = entry;
   texture.image = image;
   texture.needsUpdate = true;
   material.map = texture;
@@ -392,6 +404,10 @@ export function applyTexture(entry, { image, translucent, missing }) {
   material.transparent = !missing && (forceTranslucent || translucent);
   material.alphaTest = material.transparent ? 0.04 : 0.5;
   material.depthWrite = !material.transparent;
+  if (depthLayer) {
+    material.polygonOffset = true;
+    material.polygonOffsetUnits = -depthLayer;
+  }
   material.side = doubleSided ? THREE.DoubleSide : THREE.FrontSide;
   material.forceSinglePass = Boolean(doubleSided);
   material.needsUpdate = true;

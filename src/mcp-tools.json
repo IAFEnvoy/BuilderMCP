@@ -11,35 +11,28 @@
         "name": { "type": "string" }, "properties": { "type": "object", "additionalProperties": { "type": "string" } }
       } }
     ] },
-    "blockEntity": { "description": "Banner patterns, Java jigsaw settings, or a Java chest loot table.", "oneOf": [
-      { "type": "object", "required": ["patterns"], "additionalProperties": false, "properties": {
-        "patterns": { "type": "array", "maxItems": 16, "items": {
-          "type": "object", "required": ["pattern", "color"], "additionalProperties": false, "properties": {
-            "pattern": { "type": "string" },
-            "color": { "enum": ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"] }
-          }
-        } }
-      } },
-      { "type": "object", "additionalProperties": false, "properties": {
-        "name": { "type": "string" }, "target": { "type": "string" }, "pool": { "type": "string" },
-        "final_state": { "type": "string", "maxLength": 2048 }, "joint": { "enum": ["aligned", "rollable"] },
-        "selection_priority": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
-        "placement_priority": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
-      } },
-      { "type": "object", "required": ["lootTable"], "additionalProperties": false, "properties": {
-        "lootTable": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Java loot table resource ID, e.g. minecraft:chests/simple_dungeon." },
-        "lootTableSeed": { "type": "string", "pattern": "^[+-]?[0-9]{1,19}$", "description": "Optional signed 64-bit decimal string. Omit it or use \"0\" for a random seed." }
-      } }
-    ] }
+    "blockEntity": { "type": "object", "description": "Schema-validated banner, jigsaw, or chest data. Use get_block_entity_schema with the target block ID for the exact schema." }
   },
   "tools": [
     {
-      "name": "get_scene", "description": "Read the active project, open project tabs, unsaved status, Minecraft Java release and DataVersion, bounds, block and selection counts, camera, and globally installed resource packs.",
+      "name": "get_scene", "description": "Read your claimed project, or the active editor tab if you have no claim. Returns open project IDs, MCP ownership, unsaved status, version, bounds, selection, camera and resource packs.",
       "annotations": { "readOnlyHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "additionalProperties": false }
     },
     {
-      "name": "new_project", "description": "Start a new empty project in the editor. Returns its name, the Minecraft Java release if known, DataVersion and block count.",
+      "name": "claim_project", "description": "Claim exclusive MCP control of an open project and make it this session's target. Use its projectId from get_scene, or omit project_id to claim the active editor tab. A claim held by another session cannot be taken.",
+      "annotations": { "destructiveHint": false, "openWorldHint": false },
+      "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
+        "project_id": { "type": "string", "minLength": 1 }
+      } }
+    },
+    {
+      "name": "release_project", "description": "Release this session's project claim. Claim or open a project again before making more project edits.",
+      "annotations": { "destructiveHint": false, "openWorldHint": false },
+      "inputSchema": { "type": "object", "additionalProperties": false }
+    },
+    {
+      "name": "new_project", "description": "Open and claim a new empty project in its own tab. Set discard_unsaved to replace a project this session already controls.",
       "annotations": { "destructiveHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -49,7 +42,7 @@
       } }
     },
     {
-      "name": "open_project", "description": "Open one structure as the active project using path, or open structures in separate tabs using paths. A path that is already open activates that tab. Batch mode returns projects, failed files with errors, and the active project. Supports .nbt, .litematic and desktop .mcstructure.",
+      "name": "open_project", "description": "Open a structure and claim its tab for this session. For paths, open multiple tabs and claim the first successful one. A file controlled by another MCP session is unavailable. Supports .nbt, .litematic and desktop .mcstructure.",
       "annotations": { "destructiveHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "oneOf": [{ "required": ["path"] }, { "required": ["paths"] }], "additionalProperties": false, "properties": {
         "path": { "type": "string", "minLength": 1, "description": "Absolute file path on the machine running Builder MCP." },
@@ -67,12 +60,62 @@
       } }
     },
     {
+      "name": "test_jigsaw_generation", "description": "Run the Java jigsaw flat-space preview in a new project tab claimed by this session. Use reroll:true to regenerate the session's existing preview tab. Returns project, seed, bounds, pieceCount, placed templates and warnings. For a new preview, choose one starting source: structure_id, start_pool, start_template, config_path, config, or from_project. datapack_path supplies referenced resources and can infer a unique source.",
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+      "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
+        "datapack_path": { "type": "string", "minLength": 1, "description": "Absolute Java data pack directory containing data/ on the editor host." },
+        "structure_id": { "type": "string", "description": "ID of a worldgen/structure JSON in the data pack." },
+        "start_pool": { "type": "string", "description": "ID of a starting template pool in the data pack." },
+        "start_template": { "type": "string", "description": "ID of a starting NBT template in the data pack." },
+        "config_path": { "type": "string", "minLength": 1, "description": "Absolute generation JSON file on the editor host. Use datapack_path if it references external templates or pools." },
+        "config": { "type": "object", "additionalProperties": true, "description": "Inline worldgen/structure object, or {generation,pools,templates}. Inline templates have size, blocks and optional dataVersion." },
+        "from_project": { "type": "boolean", "description": "Start from the session's current Java project, which must contain jigsaws." },
+        "start_connector": { "$ref": "#/$defs/cell", "description": "When from_project is true, expand only from this jigsaw coordinate in the source project. Omit to use its single selected jigsaw, if any." },
+        "reroll": { "type": "boolean", "description": "Regenerate the session's current preview using the same sources and settings. Pass only reroll and optionally seed." },
+        "seed": { "type": "string", "pattern": "^-?[0-9]{1,19}$", "description": "Signed 64-bit decimal seed. Defaults to 0 for a new preview and a random seed on reroll." },
+        "depth": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "origin": { "$ref": "#/$defs/cell" },
+        "keep_jigsaws": { "type": "boolean" }
+      } }
+    },
+    {
       "name": "list_blocks", "description": "Read placed blocks and their states, including banner patterns, jigsaw settings, and chest loot tables when present. Results are ordered by Y, Z, X and paginated.",
       "annotations": { "readOnlyHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
         "from": { "$ref": "#/$defs/cell" }, "to": { "$ref": "#/$defs/cell" },
         "offset": { "type": "integer", "minimum": 0 }, "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
       }, "dependentRequired": { "from": ["to"], "to": ["from"] } }
+    },
+    {
+      "name": "get_block_entity_schema", "description": "Get the active edition, DataVersion, and JSON Schema for a block ID. Returns schema null for blocks without a structured editor.",
+      "annotations": { "readOnlyHint": true, "openWorldHint": false },
+      "inputSchema": { "type": "object", "required": ["block_id"], "additionalProperties": false, "properties": {
+        "block_id": { "type": "string", "description": "Block resource ID, e.g. minecraft:chest." }
+      } }
+    },
+    {
+      "name": "get_block_entity", "description": "Read the block entity at a single occupied coordinate. Optionally return its effective, typed raw NBT for inspection.",
+      "annotations": { "readOnlyHint": true, "openWorldHint": false },
+      "inputSchema": { "type": "object", "required": ["pos"], "additionalProperties": false, "properties": {
+        "pos": { "$ref": "#/$defs/cell" },
+        "include_raw": { "type": "boolean", "default": false }
+      } }
+    },
+    {
+      "name": "set_block_entity", "description": "Replace only the schema-controlled block entity fields on an existing Java block. Preserves unrelated raw NBT. Use null to clear the structured fields.",
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+      "inputSchema": { "type": "object", "required": ["pos", "data"], "additionalProperties": false, "properties": {
+        "pos": { "$ref": "#/$defs/cell" },
+        "data": { "anyOf": [{ "$ref": "#/$defs/blockEntity" }, { "type": "null" }] }
+      } }
+    },
+    {
+      "name": "set_raw_block_entity_nbt", "description": "DANGEROUS. Replace the entire block entity NBT at one occupied coordinate. Use only when the user requests a raw edit. Pass a map of named {type,value} tags with a string id, or null to clear. Data bypasses the game schema. Use get_block_entity with include_raw first.",
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false },
+      "inputSchema": { "type": "object", "required": ["pos", "nbt"], "additionalProperties": false, "properties": {
+        "pos": { "$ref": "#/$defs/cell" },
+        "nbt": { "type": ["object", "null"], "description": "Typed NBT payload. Example: {\"id\":{\"type\":\"string\",\"value\":\"minecraft:chest\"},\"LootTableSeed\":{\"type\":\"long\",\"value\":\"0\"}}." }
+      } }
     },
     {
       "name": "search_palette", "description": "Search the loaded block catalog by display name or resource ID, optionally limited to one mod ID. Returns default states and allowed property values.",
@@ -82,6 +125,15 @@
         "mod_id": { "type": "string", "pattern": "^[a-z0-9_.-]+$", "description": "Exact block namespace, such as minecraft or create." },
         "offset": { "type": "integer", "minimum": 0 },
         "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      } }
+    },
+    {
+      "name": "search_palette_by_color", "description": "Find default block states in the loaded resource packs whose texture colors are closest to an sRGB hex color. Results are ordered by CIEDE2000 distance in CIE L*a*b* and include state, representative color, deltaE, similarity (0–100), and fullBlock.",
+      "annotations": { "readOnlyHint": true, "openWorldHint": false },
+      "inputSchema": { "type": "object", "required": ["color"], "additionalProperties": false, "properties": {
+        "color": { "type": "string", "pattern": "^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$", "description": "sRGB hex color, for example #A84F32." },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 },
+        "full_block": { "type": "boolean", "description": "True for full cubes, false for non-full shapes. Omit to include both. The default model must cover all six faces of a block cell to count as full." }
       } }
     },
     {
@@ -122,7 +174,7 @@
       } }
     },
     {
-      "name": "copy_selection", "description": "Copy the currently selected blocks to the editor's clipboard. Returns the number of copied blocks and the bounding box dimensions [width, height, depth].",
+      "name": "copy_selection", "description": "Copy the currently selected blocks to this MCP session's clipboard. Returns the number of copied blocks and the bounding box dimensions [width, height, depth].",
       "annotations": { "destructiveHint": false, "openWorldHint": false },
       "inputSchema": { "type": "object", "additionalProperties": false }
     },

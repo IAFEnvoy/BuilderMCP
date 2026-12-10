@@ -1,4 +1,7 @@
 import legacyPatterns from './banner-patterns.json' with { type: 'json' };
+import schemas from './block-entity-schemas.json' with { type: 'json' };
+
+export { schemas as blockEntitySchemas };
 
 export const DYE_COLORS = {
   white: 0xf9fffe, orange: 0xf9801d, magenta: 0xc74ebd, light_blue: 0x3ab3da,
@@ -6,7 +9,7 @@ export const DYE_COLORS = {
   light_gray: 0x9d9d97, cyan: 0x169c9c, purple: 0x8932b8, blue: 0x3c44aa,
   brown: 0x835432, green: 0x5e7c16, red: 0xb02e26, black: 0x1d1d21,
 };
-export const MAX_BANNER_LAYERS = 16;
+export const MAX_BANNER_LAYERS = schemas.banner.properties.patterns.maxItems;
 export const JIGSAW_ORIENTATIONS = [
   'north_up', 'east_up', 'south_up', 'west_up',
   'up_north', 'up_east', 'up_south', 'up_west', 'down_north', 'down_east', 'down_south', 'down_west',
@@ -31,10 +34,9 @@ export function blockEntityKind(name) {
 
 export function defaultJigsaw(state) {
   const vertical = /^(up|down)_/.test(state.properties?.orientation ?? '');
-  return {
-    name: 'minecraft:empty', target: 'minecraft:empty', pool: 'minecraft:empty', final_state: 'minecraft:air',
-    joint: vertical ? 'rollable' : 'aligned', selection_priority: 0, placement_priority: 0,
-  };
+  const value = Object.fromEntries(Object.entries(schemas.jigsaw.properties).map(([key, field]) => [key, field.default]));
+  if (vertical) value.joint = 'rollable';
+  return value;
 }
 
 function id(value) {
@@ -42,13 +44,6 @@ function id(value) {
   const name = qualified(value.trim());
   if (name.length > 256 || !resourceId.test(name)) throw new Error('无效的 Minecraft 资源 ID。');
   return name;
-}
-
-function i32(value) {
-  if (!Number.isInteger(value) || value < -2_147_483_648 || value > 2_147_483_647) {
-    throw new Error('拼图方块的优先级需要是 32 位整数。');
-  }
-  return value;
 }
 
 function lootSeed(value) {
@@ -60,39 +55,40 @@ function lootSeed(value) {
   throw new Error('战利品表种子需要是有符号 64 位十进制整数。');
 }
 
+function schemaValue(schema, value, path = schema.title) {
+  const fail = () => { throw new Error(`${path} 不符合方块实体 Schema。`); };
+  if (schema.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
+    if (schema.additionalProperties === false && Object.keys(value).some(key => !Object.hasOwn(schema.properties, key))) return fail();
+    if (schema.required?.some(key => value[key] === undefined)) return fail();
+    return Object.fromEntries(Object.entries(schema.properties).flatMap(([key, field]) => value[key] === undefined
+      ? [] : [[key, schemaValue(field, value[key], path + '.' + key)]]));
+  }
+  if (schema.type === 'array') {
+    if (!Array.isArray(value) || value.length > schema.maxItems) return fail();
+    return value.map((item, index) => schemaValue(schema.items, item, `${path}[${index}]`));
+  }
+  if (schema.type === 'integer') {
+    if (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum) return fail();
+    return value;
+  }
+  if (typeof value !== 'string') return fail();
+  if (schema.pattern && !new RegExp(schema.pattern).test(schema.format === 'int64' ? value.trim() : value)) return fail();
+  if (schema.format === 'minecraft-resource-id') value = id(value);
+  else if (schema.format === 'int64') value = lootSeed(value);
+  else value = value.trim();
+  if (value.length < schema.minLength || value.length > schema.maxLength || schema.enum && !schema.enum.includes(value)) return fail();
+  return value;
+}
+
 export function blockEntityOf(state, value) {
   if (value === undefined || value === null) return undefined;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('方块实体数据需要是对象。');
-  switch (blockEntityKind(state.name)) {
-    case 'chest': {
-      if (Object.keys(value).some(key => key !== 'lootTable' && key !== 'lootTableSeed')) throw new Error('箱子战利品数据含有未知字段。');
-      const lootTable = id(value.lootTable);
-      return value.lootTableSeed === undefined ? { lootTable } : { lootTable, lootTableSeed: lootSeed(value.lootTableSeed) };
-    }
-    case 'banner': {
-      if (!Array.isArray(value.patterns) || value.patterns.length > MAX_BANNER_LAYERS) throw new Error('旗帜最多支持 16 层图案。');
-      const patterns = value.patterns.map(layer => {
-        if (typeof layer?.color !== 'string' || !Object.hasOwn(DYE_COLORS, layer.color)) throw new Error('旗帜图案的染料颜色无效。');
-        return { pattern: id(layer.pattern), color: layer.color };
-      });
-      return patterns.length ? { patterns } : undefined;
-    }
-    case 'jigsaw': {
-      const defaults = defaultJigsaw(state);
-      if (Object.keys(value).some(key => !Object.hasOwn(defaults, key))) throw new Error('拼图方块参数含有未知字段。');
-      const data = { ...defaults, ...value };
-      const { joint, final_state } = data;
-      if (joint !== 'aligned' && joint !== 'rollable') throw new Error('拼图方块的连接方式无效。');
-      if (typeof final_state !== 'string' || !final_state.trim() || final_state.length > 2048 || /[\0\r\n]/.test(final_state)) {
-        throw new Error('拼图方块的替换方块状态无效。');
-      }
-      return {
-        name: id(data.name), target: id(data.target), pool: id(data.pool), final_state: final_state.trim(),
-        joint, selection_priority: i32(data.selection_priority), placement_priority: i32(data.placement_priority),
-      };
-    }
-    default: throw new Error('当前方块不支持编辑这类方块实体数据。');
-  }
+  const kind = blockEntityKind(state.name);
+  const schema = schemas[kind];
+  if (!schema) throw new Error('当前方块没有可用的方块实体 Schema。');
+  if (kind === 'jigsaw' && typeof value === 'object' && !Array.isArray(value)) value = { ...defaultJigsaw(state), ...value };
+  const data = schemaValue(schema, value);
+  return kind === 'banner' && !data.patterns.length ? undefined : data;
 }
 
 export function readBlockEntity(state, tag) {

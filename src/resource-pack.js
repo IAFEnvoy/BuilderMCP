@@ -625,14 +625,13 @@ export class BlockCatalog {
     return [specialBlockPart(this, { name, properties: completed }, entity, particle) ?? missingBlockPart];
   }
 
-  image(key) {
+  image(key, { firstFrameOnly = false } = {}) {
     const resource = this.textures.get(key);
     if (!resource) return Promise.resolve(null);
-    if (!this.images.has(key)) {
-      const decoded = resource.load ? resource.load() : decodeTexture(resource.bytes, resource.animation);
-      this.images.set(key, decoded.catch(() => null));
-    }
-    return this.images.get(key);
+    if (this.images.has(key)) return this.images.get(key);
+    const decoded = (resource.load ? resource.load() : decodeTexture(resource.bytes, resource.animation, { firstFrameOnly })).catch(() => null);
+    if (!firstFrameOnly) this.images.set(key, decoded);
+    return decoded;
   }
 
   animationTick(now = performance.now()) {

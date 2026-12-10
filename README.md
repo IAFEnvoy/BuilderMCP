@@ -20,6 +20,7 @@ npm run tauri dev
 ## 编辑建筑
 
 - 启动时画布为空，导入的全局资源包会自动加载到方块库。点「新建」可开始另一座建筑。
+- 在方块库打开「色卡」，选取或输入十六进制颜色，设置显示数量和方块形状。查询结果按色差排序，显示代表色、相似度和 ΔE。点击结果可将该方块设为画笔。
 - 「文件 → 打开文件」读取 Java 版结构 `.nbt` 和 Litematica 投影 `.litematic`，保留方块状态和 Java DataVersion。Litematica 的多个区域会合并到同一场景。桌面版和 MCP 还支持基岩版结构 `.mcstructure`。编辑后用「文件 → 保存」更新当前文件，首次保存时可在右上角「导出」选择格式。
 - 当前项目有修改时，新建、打开或关闭窗口前会提示保存。可选择「保存」「不保存」或「取消」。尚未保存过的项目可在弹窗中选择结构格式。
 - 顶部菜单会标出快捷键。`Ctrl+N` 新建，`Ctrl+O` 打开，`Ctrl+S` 保存，`Ctrl+W` 关闭当前标签页，`Ctrl+Shift+E` 打开导出菜单。按 `F1` 可查看其他快捷键。
@@ -39,6 +40,16 @@ npm run tauri dev
 - 结构文件的根级 `BuilderMCP` 标签记录导出软件版本 `SoftwareVersion`，以及实际放置的非空气方块所用的命名空间 `BlockNamespaces`。
 - 项目设置中的 Minecraft 版本用于 Java 版导出，默认使用 1.21.1。导入的 Java 文件版本如果未收录，可在设置中选择「保留原版本」。[Minecraft Wiki 数据版本表](https://zh.minecraft.wiki/w/数据版本)
 - 从「文件 → 应用设置」或按 `Ctrl+,` 可设置方块语言、新建项目的默认 Java 版版本和场景方块上限，也可打开 MCP 设置。方块上限默认 2,147,483,648（2³¹），重启后保留。超过 100 万个方块可能造成编辑和渲染卡顿。已有建筑超过新上限时，仍可打开、保存和删减方块，会增加方块总数的编辑将被拒绝。
+
+## 结构生成测试
+
+在「工具 → 结构生成测试」选取 Java 数据包的目录。编辑器读取 `data/<命名空间>/worldgen/structure`、`worldgen/template_pool` 和 `structure` 或旧版 `structures` 下的 NBT 模板。可以从生成配置、起始模板池或单个模板开始。已打开的 Java 项目含有拼图方块时也可作为起点，单选一个拼图方块可只从该连接开始展开。
+
+「生成配置 JSON」接受原版 `worldgen/structure` 配置。引用的池和模板由已选目录提供。也可以导入一个独立 JSON，使用 `generation` 填原版配置，`pools` 填模板池 ID 到原版模板池 JSON 的映射，`templates` 填模板 ID 到 `{"size":[1,1,1],"blocks":[{"pos":[0,0,0],"state":"minecraft:stone"}]}` 的映射。内联拼图方块的 `state.properties.orientation` 和 `blockEntity` 使用与编辑器相同的字段。
+
+生成结果在新标签中以 3D 展示，可以编辑和导出。检查器显示模板、深度、旋转和诊断。点击「重新生成」会在该标签用同一套输入和新的随机种子生成预览。已经修改或保存的结果会保留，下一次生成会另开标签。相同输入与种子会产生相同的预览结果。预览在平坦空间测试模板拼接，跳过地形、模板处理器和地物生成，随机顺序与游戏世界生成可能不同。
+
+MCP 可用 `test_jigsaw_generation` 运行同一套预览。例如 `{"datapack_path":"D:/packs/my-pack","structure_id":"demo:village","seed":"42","keep_jigsaws":true}`。也可用 `config_path` 读取配置文件，用 `config` 直接传配置，或用 `from_project: true` 从会话当前项目开始。生成结果会在新标签中打开并由该会话接管，返回项目 ID、方块数、范围、模板清单和诊断。之后传 `{"reroll":true}` 随机重掷，或加 `"seed":"43"` 指定种子。用 `capture_screenshot` 或 `list_blocks` 检查当前结果。
 
 ## 全局资源包
 
@@ -83,7 +94,11 @@ npm run tauri dev
 | 操作 | MCP 工具 |
 | --- | --- |
 | 新建、打开和保存结构 | `new_project`、`open_project`、`save_project` |
-| 读取场景、方块及状态 | `get_scene`、`list_blocks`、`search_palette` |
+| 读取场景、方块及状态 | `get_scene`、`list_blocks`、`search_palette`、`search_palette_by_color` |
+| 接管或释放项目 | `claim_project`、`release_project` |
+| 预览拼图结构生成 | `test_jigsaw_generation` |
+| 读取和编辑方块实体 | `get_block_entity_schema`、`get_block_entity`、`set_block_entity` |
+| 替换方块实体的 Raw NBT（危险操作） | `set_raw_block_entity_nbt` |
 | 导入全局资源包 | `import_resource_pack` |
 | 放置、替换、填充、删除 | `set_blocks`、`fill_box`、`remove_box` |
 | 选区、移动、旋转、缩放和撤销 | `select_box`、`transform_selection`、`undo_redo` |
@@ -93,11 +108,21 @@ npm run tauri dev
 | 预览方块状态 | `render_block_states` |
 | 导出建筑 | `export_structure` |
 
+「工具 → MCP 设置」显示每个已连接的会话及其接管的项目。被接管的标签有 **MCP** 标记。每个会话同时接管一个项目，每个项目只允许一个会话接管。编辑器用户仍可操作项目，其他会话可用只读工具查看。
+
+`get_scene` 返回 `openProjects` 中每个标签的 `projectId` 和 `mcpOwner`。用 `claim_project {"project_id":"…"}` 明确选择目标，或用 `open_project`、`new_project` 打开并接管。首次编辑可自动接管空闲的当前标签。之后即使用户切换标签，编辑、撤销和保存也作用于接管的项目。视图操作会切到该项目。批量打开时接管第一个成功打开的项目。
+
+可以在会话列表中点击「释放接管」，或由 Agent 调用 `release_project`。会话断开、空闲超时、关闭标签或关闭读写权限都会释放接管。主动释放后，该会话再次编辑前须先选定项目。
+
 `search_palette` 可传 `"mod_id": "minecraft"` 只查原版方块，也可以同时传 `query` 搜索名称。
+
+`search_palette_by_color` 接受 `{"color":"#A84F32","limit":12,"full_block":true}`。颜色可用三位或六位十六进制，`limit` 为 1–100，默认 20。`full_block` 为 `true` 时只查完整方块，为 `false` 时只查非完整方块，省略时查全部。完整方块的默认模型覆盖一格的六个外侧面，透明的玻璃方块也符合条件。
+
+代表色来自当前资源包中默认方块模型的纹理，按模型面面积和像素透明度加权，使用动画首帧和编辑器的方块染色。缺少可采样纹理的方块不参与匹配。查询在 CIE L*a*b* 中以 CIEDE2000 色差 `deltaE` 升序排列，`similarity` 为 `max(0, 100 - deltaE)`。
 
 `import_resource_pack` 接受运行编辑器的机器上的绝对 `path`。桌面版按原路径链接 ZIP、JAR 和包含 `assets` 的解包资源包目录，侧栏模式支持 ZIP 和 JAR。用户需要先在「工具 → MCP 设置」勾选「允许 MCP 导入资源包」。权限仅在本次编辑器会话有效。导入成功后，新包位于全局资源包列表顶部，可用 `search_palette` 查询方块。
 
-调用 `select_box` 和 `copy_selection` 后，向 `paste_selection` 传入目标 `origin` 即可放置副本。MCP 和编辑器共用剪贴板。
+调用 `select_box` 和 `copy_selection` 后，向 `paste_selection` 传入目标 `origin` 即可放置副本。每个 MCP 会话有自己的剪贴板，可以跨该会话接管的不同项目粘贴。
 
 流水化制作可以依次调用 `new_project`、放置方块和 `save_project`，再用 `open_project` 打开返回的路径。`open_project` 和 `save_project` 接受运行编辑器的机器上的绝对路径。省略保存路径时会更新当前文件，首次保存则在应用数据目录的 `exports` 下生成文件，默认使用 `.litematic`。保存基岩版时可指定 `.mcstructure` 路径，或传 `{"format":"mcstructure"}`。
 
@@ -122,6 +147,10 @@ npm run tauri dev
 先调用 `start_recording`，再执行搭建操作，最后用 `stop_recording` 结束录制。`export_replay` 使用调用时的相机导出 WebM，按每步 0.2 秒播放。可传入绝对 `.webm` 路径，或省略 `path` 让应用在 `exports` 目录生成文件。向 `get_replay_export` 传入 `{"export_id":"上一步返回的 exportId"}` 查询，`status` 为 `completed` 时会返回 `path` 和 `bytes`。
 
 `render_block_states` 使用已导入的资源包渲染 1 至 32 个方块状态，按输入顺序返回 256×256 的透明背景 PNG。缺少模型或纹理时使用紫黑棋盘格，空气返回空白图。`follow_camera` 默认为 `false`，使用默认斜视角。设为 `true` 时，预览沿用当前视口的相机方向和投影方式，并将对应方块居中。
+
+单选方块后，右侧检查器按 JSON Schema 生成旗帜、拼图方块和箱子的 Java 版表单。点击「Raw NBT（危险操作）」可检查、替换或清除整个方块实体。Raw NBT 使用带标签类型的 JSON，保存时须选择与数据相同版别的结构格式。结构化修改保留其他 Raw NBT 字段，两种修改均可撤销。
+
+Agent 可经 `prompts/list` 发现 `edit_block_entities`，再经 `prompts/get` 读取提示词。独立的文档包含 MCP 参数、带类型的 NBT 示例和扩展 Schema 的约定。[方块实体编辑提示词](BLOCK_ENTITY_AGENT_README.md)
 
 MCP 写入或预览旗帜时可传入 `blockEntity` 和旗帜状态。拼图方块的 `blockEntity` 可设置 `name`、`target`、`pool`、`final_state`、`joint` 和两个优先级。
 

@@ -20,6 +20,7 @@ use std::{
 
 mod bedrock;
 mod block_entities;
+mod raw_nbt;
 
 pub const MAX_STRUCTURE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_COORDINATE: i32 = 1_000_000;
@@ -71,6 +72,8 @@ struct PlacedBlock {
         skip_serializing_if = "Option::is_none"
     )]
     block_entity: Option<Box<block_entities::BlockEntityData>>,
+    #[serde(default, rename = "rawNbt", skip_serializing_if = "Option::is_none")]
+    raw_nbt: Option<Box<raw_nbt::RawNbt>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -198,19 +201,45 @@ fn add_block(
     pos: [i32; 3],
     state: &SceneBlockState,
     entity: Option<&NbtMap>,
+    data_version: i32,
+    litematic: bool,
 ) -> Result<(), String> {
     if !state.is_air() {
         check_position(pos)?;
-        blocks.insert(
+        let mut block = PlacedBlock {
             pos,
-            PlacedBlock {
-                pos,
-                state: state.clone(),
-                block_entity: entity.and_then(|tag| block_entities::read(state, tag)),
-            },
-        );
+            state: state.clone(),
+            block_entity: entity.and_then(|tag| block_entities::read(state, tag)),
+            raw_nbt: None,
+        };
+        if let Some(entity) = entity {
+            let payload = raw_nbt::payload(entity, litematic);
+            if java_entity(&block, data_version).ok().flatten().as_ref() != Some(&payload) {
+                block.raw_nbt = Some(Box::new(raw_nbt::RawNbt::from_nbt(
+                    raw_nbt::Edition::Java,
+                    &payload,
+                )));
+            }
+        }
+        blocks.insert(pos, block);
     }
     Ok(())
+}
+
+fn java_entity(block: &PlacedBlock, data_version: i32) -> Result<Option<NbtMap>, String> {
+    if let Some(raw) = block
+        .raw_nbt
+        .as_ref()
+        .filter(|raw| raw.edition == raw_nbt::Edition::Java)
+    {
+        return raw.to_nbt().map(Some);
+    }
+    Ok(
+        block_entities::write(block, data_version)?.map(|(id, mut tag)| {
+            tag.insert("id".into(), NbtValue::String(id.into()));
+            tag
+        }),
+    )
 }
 
 fn nbt_list(tag: &NbtValue) -> Option<&[NbtValue]> {
@@ -332,6 +361,13 @@ fn decode_java(
     blocks: &mut HashMap<[i32; 3], PlacedBlock>,
 ) -> Result<Option<i32>, String> {
     let root = read_java_nbt(data)?;
+    let data_version = root
+        .get("DataVersion")
+        .map(|tag| {
+            tag.as_i32()
+                .ok_or_else(|| "结构文件中的 DataVersion 无效。".to_owned())
+        })
+        .transpose()?;
     let invalid = "文件不是有效的 Minecraft Java 版原版结构。";
     let size = root.get("size").and_then(nbt_position).ok_or(invalid)?;
     if size.iter().any(|&dimension| dimension < 0) {
@@ -369,14 +405,13 @@ fn decode_java(
             pos,
             state,
             entry.get("nbt").and_then(NbtValue::as_compound),
+            data_version
+                .filter(|&version| version > 0)
+                .unwrap_or(DEFAULT_DATA_VERSION),
+            false,
         )?;
     }
-    root.get("DataVersion")
-        .map(|tag| {
-            tag.as_i32()
-                .ok_or_else(|| "结构文件中的 DataVersion 无效。".into())
-        })
-        .transpose()
+    Ok(data_version)
 }
 
 fn decode_litematic(
@@ -400,7 +435,7 @@ fn decode_litematic(
     let mut regions: Vec<_> = schematic.get_all_regions().into_iter().collect();
     regions.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
     for (_, region) in regions {
-        add_region_blocks(region, [0; 3], blocks)?;
+        add_region_blocks(region, [0; 3], blocks, schematic.metadata.mc_version)?;
     }
     Ok((schematic.metadata.name, schematic.metadata.mc_version))
 }
@@ -423,6 +458,7 @@ fn add_region_blocks(
     region: &Region,
     offset: [i32; 3],
     blocks: &mut HashMap<[i32; 3], PlacedBlock>,
+    data_version: Option<i32>,
 ) -> Result<(), String> {
     let palette = region
         .get_palette()
@@ -448,7 +484,16 @@ fn add_region_blocks(
             .block_entities
             .get(&(x, y, z))
             .map(|entity| entity.nbt.as_ref());
-        add_block(blocks, placed, &palette[index as usize], entity)?;
+        add_block(
+            blocks,
+            placed,
+            &palette[index as usize],
+            entity,
+            data_version
+                .filter(|&version| version > 0)
+                .unwrap_or(DEFAULT_DATA_VERSION),
+            true,
+        )?;
     }
     Ok(())
 }
@@ -492,8 +537,7 @@ fn encode_java(
         });
         let pos = std::array::from_fn(|axis| block.pos[axis] - offset[axis]);
         let mut entry = nbt_compound([("pos", nbt_vector(pos)), ("state", NbtValue::Int(index))]);
-        if let Some((id, mut tag)) = block_entities::write(block, data_version)? {
-            tag.insert("id".into(), NbtValue::String(id.into()));
+        if let Some(tag) = java_entity(block, data_version)? {
             entry.insert("nbt".into(), NbtValue::Compound(tag));
         }
         entries.push(NbtValue::Compound(entry));
@@ -555,8 +599,12 @@ fn encode_litematic(
     }
     let mut region = build_region(blocks, offset, origin, size)?;
     for block in blocks {
-        if let Some((id, mut tag)) = block_entities::write(block, project.data_version)? {
-            tag.insert("id".into(), NbtValue::String(id.into()));
+        if let Some(tag) = java_entity(block, project.data_version)? {
+            let id = tag
+                .get("id")
+                .and_then(NbtValue::as_string)
+                .map(String::as_str)
+                .unwrap_or(&block.state.name);
             let [x, y, z] =
                 std::array::from_fn(|axis| origin[axis] + block.pos[axis] - offset[axis]);
             let mut entity = BlockEntity::new(id.into(), (x, y, z));
@@ -609,10 +657,24 @@ pub fn encode(
     }
 
     let mut blocks = Vec::with_capacity(project.blocks.len());
+    let edition = if format == StructureFormat::Mcstructure {
+        raw_nbt::Edition::Bedrock
+    } else {
+        raw_nbt::Edition::Java
+    };
     for block in &project.blocks {
         check_position(block.pos)?;
         block.state.validate()?;
         if !block.state.is_air() {
+            if block
+                .raw_nbt
+                .as_ref()
+                .is_some_and(|raw| raw.edition != edition)
+            {
+                return Err(
+                    "该结构包含另一版 Minecraft 的 Raw NBT，请选择与数据相同版别的格式。".into(),
+                );
+            }
             blocks.push(block);
         }
     }
@@ -694,6 +756,56 @@ mod tests {
         expected.blocks[0].pos = [0, 0, 0];
         expected.blocks[1].pos = [3, 1, 5];
         assert_eq!(decode(&exported, format, "fallback").unwrap(), expected);
+    }
+
+    #[test]
+    fn typed_raw_block_entities_round_trip_in_their_edition() {
+        for (edition, id, formats) in [
+            (
+                "java",
+                "example:device",
+                &[StructureFormat::Nbt, StructureFormat::Litematic][..],
+            ),
+            (
+                "bedrock",
+                "ExampleDevice",
+                &[StructureFormat::Mcstructure][..],
+            ),
+        ] {
+            let expected: Structure = serde_json::from_value(json!({
+                "version": 1, "name": "Typed", "dataVersion": 3955,
+                "blocks": [
+                    {"pos": [1, 2, 3], "state": {"name": "minecraft:stone"}},
+                    {"pos": [4, 5, 6], "state": {"name": "example:device"}, "rawNbt": {
+                        "edition": edition, "tags": {
+                            "id": {"type": "string", "value": id},
+                            "Enabled": {"type": "byte", "value": 1},
+                            "Data": {"type": "list", "value": [{"type": "compound", "value": {
+                                "w": {"type": "long", "value": "9223372036854775807"},
+                                "s": {"type": "short", "value": -300},
+                                "f": {"type": "float", "value": "-0"},
+                                "d": {"type": "double", "value": "NaN"},
+                                "array": {"type": "long_array", "value": ["-9223372036854775808", "0"]}
+                            }}]}
+                        }
+                    }}
+                ]
+            })).unwrap();
+            for &format in formats {
+                let data = encode(&expected, format, true).unwrap();
+                assert_eq!(decode(&data, format, "Typed").unwrap(), expected);
+            }
+            let other = if edition == "java" {
+                StructureFormat::Mcstructure
+            } else {
+                StructureFormat::Nbt
+            };
+            assert!(
+                encode(&expected, other, true)
+                    .unwrap_err()
+                    .contains("Raw NBT")
+            );
+        }
     }
 
     #[test]
@@ -780,6 +892,7 @@ mod tests {
             pos: [-4, 4, 4],
             state: SceneBlockState::from_parts("create:casing".into(), BTreeMap::new()).unwrap(),
             block_entity: None,
+            raw_nbt: None,
         });
         for format in [StructureFormat::Nbt, StructureFormat::Litematic] {
             let bytes = encode(&fixture, format, true).unwrap();
