@@ -356,8 +356,9 @@ export class BuildScene {
     };
     this.history.push(entry);
     this.future = [];
-    let kept = 0;
-    for (let i = this.history.length - 1; i >= 0; i--) {
+    // Keep the latest edit undoable even when it exceeds the cell budget by itself.
+    let kept = changes.size;
+    for (let i = this.history.length - 2; i >= 0; i--) {
       kept += this.history[i].changes.size;
       if (i < this.history.length - 60 || kept > MAX_HISTORY_CHANGES) {
         this.history.splice(0, i + 1);

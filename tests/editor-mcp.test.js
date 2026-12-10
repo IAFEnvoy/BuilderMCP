@@ -30,6 +30,29 @@ test('MCP checks current permissions and targets the active project for every re
   assert.equal(second.blocks.values().next().value.state.name, 'minecraft:glass');
 });
 
+test('a fill exceeding the undo budget can still be undone and redone through MCP', async () => {
+  const scene = new BuildScene(emptyProject());
+  const call = editorMcp(() => scene, {
+    access: () => 'read_write',
+    catalog: () => ({ state: stateOf }),
+    applyHistory: action => scene[action](),
+    status() {},
+  });
+  await call('fill_box', { from: [-10, 0, 0], to: [-1, 0, 0], state: 'minecraft:glass' });
+  const original = scene.snapshot();
+  const originalRevision = scene.revision;
+
+  const fill = await call('fill_box', { from: [0, 0, 0], to: [509, 9, 99], state: 'minecraft:stone' });
+  assert.deepEqual(fill, { changes: 510_000, blockCount: 510_010 });
+  assert.equal(scene.history.length, 1);
+
+  assert.deepEqual(await call('undo_redo', { action: 'undo' }), { applied: true, blockCount: 10 });
+  assert.deepEqual(scene.snapshot(), original);
+  assert.equal(scene.revision, originalRevision);
+  assert.deepEqual(await call('undo_redo', { action: 'redo' }), { applied: true, blockCount: 510_010 });
+  assert.deepEqual(scene.blocks.get('509,9,99')?.state, { name: 'minecraft:stone' });
+});
+
 test('MCP blocks edits and camera moves only for the project playing a replay', async () => {
   const playing = { scene: new BuildScene(emptyProject()) };
   const background = { scene: new BuildScene(emptyProject()) };
