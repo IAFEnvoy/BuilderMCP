@@ -146,6 +146,8 @@ MCP 可用 `test_jigsaw_generation` 运行同一套预览。例如 `{"datapack_p
 
 先调用 `start_recording`，再执行搭建操作，最后用 `stop_recording` 结束录制。`export_replay` 使用调用时的相机导出 WebM，按每步 0.2 秒播放。可传入绝对 `.webm` 路径，或省略 `path` 让应用在 `exports` 目录生成文件。向 `get_replay_export` 传入 `{"export_id":"上一步返回的 exportId"}` 查询，`status` 为 `completed` 时会返回 `path` 和 `bytes`。
 
+回放或渲染回放视频时，MCP 会拒绝对当前回放项目的编辑、撤销、重新载入和相机操作。回放结束或取消后可继续操作。`list_blocks` 读取项目数据，`capture_screenshot` 截取视口正在显示的回放帧。
+
 `render_block_states` 使用已导入的资源包渲染 1 至 32 个方块状态，按输入顺序返回 256×256 的透明背景 PNG。缺少模型或纹理时使用紫黑棋盘格，空气返回空白图。`follow_camera` 默认为 `false`，使用默认斜视角。设为 `true` 时，预览沿用当前视口的相机方向和投影方式，并将对应方块居中。
 
 单选方块后，右侧检查器按内置 JSON Schema 生成 Java 版表单。目录覆盖 Java 26.3 的 49 种原版方块实体类型，表单按 DataVersion 提供字段，包括告示牌文字、容器物品栏和头颅档案。点击「Raw NBT（危险操作）」可检查、替换或清除整个方块实体。Raw NBT 使用带标签类型的 JSON。结构化修改保留其他 Raw NBT 字段，两种修改均可撤销。

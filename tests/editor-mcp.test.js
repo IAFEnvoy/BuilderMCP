@@ -29,3 +29,39 @@ test('MCP checks current permissions and targets the active project for every re
   assert.equal(first.blocks.values().next().value.state.name, 'minecraft:stone');
   assert.equal(second.blocks.values().next().value.state.name, 'minecraft:glass');
 });
+
+test('MCP blocks edits and camera moves only for the project playing a replay', async () => {
+  const playing = { scene: new BuildScene(emptyProject()) };
+  const background = { scene: new BuildScene(emptyProject()) };
+  let locked = true;
+  let cameraChanges = 0;
+  const call = editorMcp(() => playing.scene, {
+    access: () => 'read_write',
+    replayLocked: (project = playing) => locked && project === playing,
+    catalog: () => ({ state: stateOf }),
+    frame() { cameraChanges++; },
+    cameraInfo: () => ({ cameraChanges }),
+    status() {},
+  });
+  const frozen = playing.scene.snapshot();
+  const blocks = [{ pos: [0, 0, 0], state: 'minecraft:stone' }];
+  const box = { from: [0, 0, 0], to: [4, 4, 4], state: 'minecraft:stone' };
+  const camera = { preset: 'top' };
+  await assert.rejects(call('set_blocks', { blocks }), /active replay/);
+  await assert.rejects(call('fill_box', box, { project: playing }), /active replay/);
+  await assert.rejects(call('set_camera', camera, { project: playing }), /active replay/);
+  for (const name of ['remove_box', 'set_block_entity', 'set_raw_block_entity_nbt', 'select_box',
+    'paste_selection', 'transform_selection', 'undo_redo', 'save_project']) {
+    await assert.rejects(call(name, {}, { project: playing }), /active replay/);
+  }
+  assert.deepEqual(playing.scene.snapshot(), frozen);
+  assert.equal(playing.scene.history.length, 0);
+  assert.equal(cameraChanges, 0);
+  assert.equal((await call('list_blocks', {}, { project: playing })).total, 0);
+
+  assert.equal((await call('fill_box', box, { project: background })).blockCount, 125);
+  assert.equal(playing.scene.blocks.size, 0);
+  locked = false;
+  assert.equal((await call('fill_box', box, { project: playing })).blockCount, 125);
+  assert.deepEqual(await call('set_camera', camera, { project: playing }), { cameraChanges: 1 });
+});

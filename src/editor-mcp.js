@@ -7,6 +7,11 @@ import specification from './mcp-tools.json' with { type: 'json' };
 
 const readOnlyTools = new Set(specification.tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name));
 export const isReadOnlyMcpTool = name => readOnlyTools.has(name);
+const replayLockedTools = new Set([
+  'set_blocks', 'fill_box', 'remove_box', 'set_block_entity', 'set_raw_block_entity_nbt', 'select_box',
+  'paste_selection', 'transform_selection', 'undo_redo', 'set_camera', 'save_project',
+  'start_recording', 'stop_recording', 'export_replay',
+]);
 
 function page(items, offset = 0, limit = 50, maximum = 1000) {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > maximum) throw new Error(`offset must be non-negative and limit must be 1–${maximum}.`);
@@ -140,6 +145,9 @@ export function editorMcp(activeScene, editor) {
     if (access === 'disabled') throw new Error('MCP access is disabled in the editor’s settings.');
     if (access === 'read_only' && !readOnlyTools.has(name)) {
       throw new Error('This tool requires read/write MCP access. The editor is in read-only mode.');
+    }
+    if (replayLockedTools.has(name) && editor.replayLocked?.(context.project)) {
+      throw new Error('Finish or stop the active replay or replay video rendering before editing this project.');
     }
     const result = await handlers[name](args, context.project?.scene ?? activeScene(), context);
     if (['set_blocks', 'fill_box', 'remove_box', 'paste_selection', 'transform_selection'].includes(name)) editor.status('MCP 修改了场景');

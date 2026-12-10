@@ -695,6 +695,10 @@ function replayViewLocked() {
   return Boolean(playback || activeReplayExport?.info.status === 'rendering');
 }
 
+function projectReplayLocked(project = activeProject) {
+  return project === activeProject && replayViewLocked();
+}
+
 function updateReplayControls() {
   const exporting = activeReplayExport?.info.status === 'rendering';
   recordButton.disabled = !viewport || Boolean(playback || activeReplayExport);
@@ -1273,10 +1277,11 @@ function openProjectTabs(sources, { session, reload = false } = {}) {
         if (existing) {
           if (session) mcpSessions.checkAvailable(session, existing);
           if (reload) {
-            checkMcpViewSwitch(existing);
+            checkMcpViewSwitch();
             const replacement = await readProjectTab(path, report);
             mcpSessions.checkAvailable(session, existing);
             if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
+            checkMcpViewSwitch();
             existing.scene.load(replacement.scene.snapshot());
             existing.savedRevision = existing.scene.revision;
           }
@@ -2274,6 +2279,7 @@ if (desktop) {
       projectInfo,
       openProjects: () => projectTabs.map(project => ({ ...projectInfo(project), active: project === activeProject })),
       access: () => mcpAccess,
+      replayLocked: projectReplayLocked,
       importResourcePack: importMcpResourcePack,
       applyHistory,
       startRecording,
