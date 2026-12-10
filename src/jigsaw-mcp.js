@@ -1,5 +1,5 @@
 import { isAbsolute } from '@tauri-apps/api/path';
-import { desktop, jigsawConfigFile, listJigsawFiles } from './desktop.js';
+import { jigsawConfigFile, listJigsawFiles } from './desktop.js';
 import { runJigsawPreview } from './jigsaw-generation.js';
 import { indexJigsawDirectory, jigsawResourceReader, parseJigsawConfig, projectJigsawSource, readJigsawConfig, worldgenId } from './jigsaw-resources.js';
 import { point } from './scene.js';
@@ -21,7 +21,7 @@ export async function runMcpJigsaw({
     BigInt.asIntN(64, BigInt(seed)) !== BigInt(seed)) throw new Error('seed must be a signed 64-bit decimal string.');
 
   for (const path of [datapack_path, config_path]) {
-    if (path !== undefined && (typeof path !== 'string' || !path.trim() || path.includes('\0') || desktop && !await isAbsolute(path))) {
+    if (path !== undefined && (typeof path !== 'string' || !path.trim() || path.includes('\0') || !await isAbsolute(path))) {
       throw new Error('Provide an absolute path on the machine running Builder MCP.');
     }
   }

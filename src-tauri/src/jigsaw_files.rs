@@ -1,3 +1,4 @@
+use crate::structures::{JavaTemplate, decode_java_template};
 use std::{
     fs::{self, File},
     io::Read,
@@ -97,39 +98,43 @@ pub async fn list_jigsaw_files(path: PathBuf) -> Result<Vec<String>, String> {
     .await
 }
 
-#[tauri::command]
-pub async fn read_jigsaw_file(path: PathBuf) -> Result<Response, String> {
+fn read_jigsaw_file(path: &Path, extension: &str, limit: u64) -> Result<Vec<u8>, String> {
     if !path.is_absolute() {
         return Err("请提供结构生成资源的绝对路径。".into());
     }
-    let limit = match path
+    if !path
         .extension()
-        .and_then(|value| value.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
+        .is_some_and(|value| value.eq_ignore_ascii_case(extension))
     {
-        Some("json") => 4 * 1024 * 1024,
-        Some("nbt") => 32 * 1024 * 1024,
-        _ => return Err("请选择 JSON 配置或 NBT 模板。".into()),
-    };
-    crate::file_io(move || {
-        let meta = fs::metadata(&path).map_err(message)?;
-        if !meta.is_file() || meta.len() > limit {
-            return Err("结构生成资源不是文件或超过允许大小。".into());
-        }
-        let mut bytes = Vec::new();
-        File::open(path)
-            .map_err(message)?
-            .take(limit + 1)
-            .read_to_end(&mut bytes)
-            .map_err(message)?;
-        if bytes.len() as u64 > limit {
-            return Err("结构生成资源超过允许大小。".into());
-        }
-        Ok(bytes)
-    })
-    .await
-    .map(Response::new)
+        return Err(format!("请选择 .{extension} 结构生成资源。"));
+    }
+    let meta = fs::metadata(path).map_err(message)?;
+    if !meta.is_file() || meta.len() > limit {
+        return Err("结构生成资源不是文件或超过允许大小。".into());
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(message)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(message)?;
+    if bytes.len() as u64 > limit {
+        return Err("结构生成资源超过允许大小。".into());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn read_jigsaw_config(path: PathBuf) -> Result<Response, String> {
+    crate::file_io(move || read_jigsaw_file(&path, "json", 4 * 1024 * 1024))
+        .await
+        .map(Response::new)
+}
+
+#[tauri::command]
+pub async fn read_jigsaw_template(path: PathBuf) -> Result<JavaTemplate, String> {
+    crate::file_io(move || decode_java_template(&read_jigsaw_file(&path, "nbt", 32 * 1024 * 1024)?))
+        .await
 }
 
 #[cfg(test)]

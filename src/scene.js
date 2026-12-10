@@ -3,7 +3,6 @@ import { blockEntityOf, readBlockEntity } from './block-entities.js';
 import { editableNbt, toPlainNbt, updateStructuredNbt } from './raw-nbt.js';
 
 export const DEFAULT_DATA_VERSION = dataVersionFor('1.21.1');
-export const JAVA_STRUCTURE_FORMATS = ['nbt', 'litematic'];
 export const DEFAULT_BLOCK_LIMIT = 2 ** 31;
 export const MAX_COORDINATE = 1_000_000;
 const MAX_FILL_VOLUME = 2_000_000;

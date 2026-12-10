@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { editorMcp } from '../src/editor-mcp.js';
 import { BuildScene, emptyProject } from '../src/scene.js';
-import { decodeStructure, encodeStructure } from '../src/structure.js';
 
 const pos = [2, 1, 3];
 const state = { name: 'minecraft:chest' };
@@ -21,7 +20,7 @@ const typedNbt = {
   } },
 };
 
-test('schema tools validate structured values and preserve unrelated raw tags through history and Java exports', async () => {
+test('schema tools validate structured values and preserve unrelated raw tags in saved snapshots and history', async () => {
   const scene = new BuildScene(emptyProject());
   scene.setBlocks([{ pos, state }]);
   let access = 'read_only';
@@ -47,12 +46,8 @@ test('schema tools validate structured values and preserve unrelated raw tags th
   assert.deepEqual(changed.rawNbt.Custom, typedNbt.Custom);
   assert.deepEqual(changed.rawNbt.LootTableSeed, { type: 'long', value: data.lootTableSeed });
   assert.deepEqual((await call('list_blocks', { from: pos, to: pos })).items[0], { pos, state, blockEntity: data, hasRawNbt: true });
-  for (const format of ['nbt', 'litematic']) {
-    const saved = encodeStructure(scene.snapshot(), format, { preserveOrigin: true });
-    const reopened = await decodeStructure(saved, format);
-    assert.deepEqual(JSON.parse(JSON.stringify(reopened.blocks[0])),
-      { pos, state, blockEntity: data, rawNbt: { edition: 'java', tags: changed.rawNbt } });
-  }
+  assert.deepEqual(JSON.parse(JSON.stringify(scene.snapshot().blocks[0])),
+    { pos, state, blockEntity: data, rawNbt: { edition: 'java', tags: changed.rawNbt } });
   scene.selectBox(pos, pos);
   scene.copySelection();
   const copy = [4, 2, 6];

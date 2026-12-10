@@ -1,8 +1,7 @@
 import { blockEntityOf } from './block-entities.js';
-import { DEFAULT_DATA_VERSION, MAX_COORDINATE, point, stateOf } from './scene.js';
+import { DEFAULT_DATA_VERSION, point, stateOf } from './scene.js';
 
-export const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
-export const MAX_TEMPLATE_BYTES = 32 * 1024 * 1024;
+const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
 const resourcePath = /(?:^|\/)data\/([a-z0-9_.-]+)\/(worldgen\/structure|worldgen\/template_pool|structures?)\/([a-z0-9_./-]+)\.(json|nbt)$/;
 export const emptyPool = 'minecraft:empty';
 
@@ -17,8 +16,9 @@ export function worldgenId(value) {
 
 async function readJson(file) {
   if (file.size > MAX_CONFIG_BYTES) throw new Error(`JSON 文件超过 4 MiB：${file.name}`);
+  const text = await file.text();
   try {
-    const value = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+    const value = JSON.parse(text.replace(/^\uFEFF/, ''));
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
   } catch (error) {
     throw new Error(`${file.name} 的 JSON 无效：${error.message}`);
@@ -29,7 +29,7 @@ async function readJson(file) {
 export function indexJigsawDirectory(files) {
   const index = { structure: new Map(), pool: new Map(), template: new Map() };
   for (const file of files) {
-    const path = file.webkitRelativePath || file.name;
+    const path = file.relativePath;
     const match = resourcePath.exec(path);
     if (!match) continue;
     const [, namespace, folder, relative, extension] = match;
@@ -109,14 +109,7 @@ export function jigsawResourceReader(directory, custom) {
     },
     async template(id) {
       if (custom?.templates.has(id)) return inlineTemplate(custom.templates.get(id), id);
-      const source = directory?.template.get(id);
-      if (!source) return null;
-      const { file } = source;
-      if (file.size > MAX_TEMPLATE_BYTES) throw new Error(`模板超过 32 MiB：${id}`);
-      const { decodeJavaTemplate } = await import('./structure.js');
-      const template = await decodeJavaTemplate(new Uint8Array(await file.arrayBuffer()));
-      if (template.size.some(n => n > MAX_COORDINATE)) throw new Error(`模板尺寸超过坐标范围：${id}`);
-      return template;
+      return directory?.template.get(id)?.file.template() ?? null;
     },
   };
 }

@@ -1,16 +1,10 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { browserPacks, connectHostedMcp, hostMinecraftTranslations, hostRequest, hosted, readHostFile, writeHostFile } from './hosted.js';
-import { JAVA_STRUCTURE_FORMATS } from './scene.js';
-import { MAX_CONFIG_BYTES, MAX_TEMPLATE_BYTES } from './jigsaw-resources.js';
 
 export const desktop = isTauri();
-export { hosted };
-/** 可以读写资源包、保存到宿主文件的模式（桌面版，或 DSH 侧栏托管版）。 */
-export const fileHost = desktop || hosted;
 export const PACK_ARCHIVE_FORMATS = ['zip', 'jar'];
-export const STRUCTURE_FORMATS = desktop ? [...JAVA_STRUCTURE_FORMATS, 'mcstructure'] : JAVA_STRUCTURE_FORMATS;
+export const STRUCTURE_FORMATS = ['nbt', 'litematic', 'mcstructure'];
 
 const types = {
   nbt: 'Minecraft Java 原版结构',
@@ -30,25 +24,6 @@ export function fileInfo(path) {
   return { filename, name: filename.slice(0, dot), extension: filename.slice(dot + 1).toLowerCase() };
 }
 
-export async function mcpResourcePackSource(path) {
-  if (desktop) return path;
-  const { filename, extension } = fileInfo(path);
-  if (!PACK_ARCHIVE_FORMATS.includes(extension)) throw new Error('The sidebar accepts .zip and .jar resource packs.');
-
-  const url = new URL('api/file', location.href);
-  url.searchParams.set('path', path);
-  const response = await fetch(url);
-  if (!response.ok) {
-    const failure = await response.json().catch(() => null);
-    throw new Error(failure?.error ?? 'Could not read the resource pack (HTTP ' + response.status + ').');
-  }
-  if (Number(response.headers.get('content-length')) > 384 * 1024 * 1024) {
-    await response.body?.cancel();
-    throw new Error('The resource pack exceeds 384 MiB.');
-  }
-  return new File([await response.blob()], filename);
-}
-
 export function structureFileInfo(path) {
   if (typeof path !== 'string') throw new Error('请提供结构文件路径。');
   const { name, extension } = fileInfo(path);
@@ -58,26 +33,8 @@ export function structureFileInfo(path) {
   return { name, format: extension };
 }
 
-export async function readBrowserStructureFile(file) {
-  const { name, format } = structureFileInfo(file.name);
-  const { decodeStructure } = await import('./structure.js');
-  const project = await decodeStructure(new Uint8Array(await file.arrayBuffer()), format, name);
-  return { path: null, format, project };
-}
-
 export async function chooseStructureFiles() {
-  if (desktop) {
-    return (await open({ multiple: true, filters: [{ name: 'Minecraft 结构文件', extensions: STRUCTURE_FORMATS }] })) ?? [];
-  }
-  return new Promise(resolve => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.accept = STRUCTURE_FORMATS.map(extension => '.' + extension).join(',');
-    input.addEventListener('change', () => resolve([...input.files]));
-    input.addEventListener('cancel', () => resolve([]));
-    input.click();
-  });
+  return (await open({ multiple: true, filters: [{ name: 'Minecraft 结构文件', extensions: STRUCTURE_FORMATS }] })) ?? [];
 }
 
 function chooseSavePath(name, extension) {
@@ -101,10 +58,6 @@ function downloadFile(bytes, name, extension) {
 }
 
 export async function saveFile(bytes, name, extension) {
-  if (hosted) {
-    const saved = await writeHostFile(bytes, safeFilename(name) + '.' + extension);
-    return saved.path;
-  }
   if (!desktop) return downloadFile(bytes, name, extension);
   const path = await chooseSavePath(name, extension);
   if (!path) return null;
@@ -112,68 +65,46 @@ export async function saveFile(bytes, name, extension) {
   return path;
 }
 
-export async function readStructureFile(path) {
-  const { name, format } = structureFileInfo(path);
-  if (hosted) {
-    const { decodeStructure } = await import('./structure.js');
-    return { path, format, project: await decodeStructure(await readHostFile(path), format, name) };
-  }
+export function readStructureFile(path) {
   return invoke('read_structure_file', { path });
 }
 
 export function resolveStructurePath(path) {
   structureFileInfo(path);
-  return hosted ? hostRequest('structure.path', { path }) : invoke('resolve_structure_path', { path });
+  return invoke('resolve_structure_path', { path });
 }
 
-async function readJigsawFile(path) {
-  const maxBytes = /\.json$/i.test(path) ? MAX_CONFIG_BYTES : MAX_TEMPLATE_BYTES;
-  const bytes = hosted ? await readHostFile(path, maxBytes) : new Uint8Array(await invoke('read_jigsaw_file', { path }));
-  if (bytes.length > maxBytes) throw new Error('结构生成资源超过允许大小。');
-  return bytes;
-}
+export const chooseJigsawDirectory = () => open({ directory: true });
+export const chooseJigsawConfig = () => open({ filters: [{ name: '结构生成配置', extensions: ['json'] }] });
 
 export function jigsawConfigFile(path) {
   return {
     name: fileInfo(path).filename,
-    async text() { return new TextDecoder().decode(await readJigsawFile(path)); },
+    async text() { return new TextDecoder().decode(new Uint8Array(await invoke('read_jigsaw_config', { path }))); },
   };
 }
 
 export async function listJigsawFiles(path) {
-  const entries = hosted ? await hostRequest('jigsaw.list', { path }) : await invoke('list_jigsaw_files', { path });
+  const entries = await invoke('list_jigsaw_files', { path });
   const base = path.replace(/[\\/]+$/, '');
-  return entries.map(relative => ({
-    name: relative.split('/').at(-1),
-    webkitRelativePath: relative,
-    async text() { return new TextDecoder().decode(await readJigsawFile(base + '/' + relative)); },
-    async arrayBuffer() { return (await readJigsawFile(base + '/' + relative)).buffer; },
-  }));
+  return entries.map(relativePath => {
+    const path = base + '/' + relativePath;
+    if (relativePath.endsWith('.nbt')) {
+      return { relativePath, template: () => invoke('read_jigsaw_template', { path }) };
+    }
+    return { relativePath, ...jigsawConfigFile(path) };
+  });
 }
 
-export async function saveStructureFile(project, path, format, overwrite, { preserveOrigin = true } = {}) {
-  if (desktop) return invoke('save_structure_file', { path, format, overwrite, preserveOrigin, project });
-  if (hosted && format === 'mcstructure') throw new Error('DSH 侧栏模式暂不支持基岩版 .mcstructure，请使用桌面版保存。');
-  const { encodeStructure } = await import('./structure.js');
-  const bytes = encodeStructure(project, format, { preserveOrigin, softwareVersion: __BUILDER_MCP_VERSION__ });
-  const name = safeFilename(project.name ?? 'build');
-  if (!hosted) {
-    return { path: downloadFile(bytes, name, format), format, bytes: bytes.length };
-  }
-  const saved = await writeHostFile(bytes, path ?? `${name}.${format}`, overwrite);
-  return { path: saved.path, format, bytes: bytes.length };
+export function saveStructureFile(project, path, format, overwrite, { preserveOrigin = true } = {}) {
+  return invoke('save_structure_file', { path, format, overwrite, preserveOrigin, project });
 }
 
-export async function saveReplayFile(buffer, path, overwrite) {
-  if (hosted) {
-    const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    const saved = await writeHostFile(data, path ?? 'replay.webm', overwrite);
-    return { path: saved.path, bytes: data.length };
-  }
+export function saveReplayFile(buffer, path, overwrite) {
   return invoke('save_replay_file', { path, overwrite, data: encodeBase64(new Uint8Array(buffer)) });
 }
 
-export const packsOnDisk = hosted ? browserPacks : {
+export const packsOnDisk = {
   list: () => invoke('list_resource_packs'),
   setOrder: ids => invoke('set_resource_pack_order', { ids }),
   read: async id => new Uint8Array(await invoke('read_resource_pack', { id })),
@@ -195,12 +126,9 @@ export const packsOnDisk = hosted ? browserPacks : {
   import: path => invoke('import_resource_pack', { path }),
 };
 
-export const minecraftTranslations = hosted
-  ? hostMinecraftTranslations
-  : (version, locale) => invoke('minecraft_translations', { version, locale });
+export const minecraftTranslations = (version, locale) => invoke('minecraft_translations', { version, locale });
 
 export async function connectMcp(dispatch, onSessions) {
-  if (hosted) return connectHostedMcp(dispatch, onSessions);
   let queue = Promise.resolve();
   await listen('builder-mcp-sessions', event => onSessions(event.payload));
   await listen('builder-mcp-request', event => {

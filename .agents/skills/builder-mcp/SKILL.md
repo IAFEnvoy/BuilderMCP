@@ -9,7 +9,6 @@ description: 用方块工坊的 Builder MCP 搭建、编辑、检查或导出 Mi
 
 - 用 `get_scene {}` 确认目标项目、`dirty`、`minecraftVersion`、场景范围和资源包加载情况。用 `claim_project {"project_id":"…"}` 选择 `openProjects` 中的项目，`open_project` 和 `new_project` 也会自动接管。一个项目只允许一个会话接管。接管后，用户切换标签时工具仍会编辑已接管的项目。结束后用 `release_project {}` 释放。
 - 如果工具不可用，启动方块工坊桌面应用，从顶部「MCP」面板取得 Streamable HTTP 地址。默认是 `http://127.0.0.1:38741/mcp`，可用 `BUILDER_MCP_PORT` 修改端口。工具前缀随客户端配置的服务器名变化。编辑器还在加载时，等启动完成再调用 `get_scene`。
-- DSH 侧栏模式：在 DSH 右侧栏打开「方块工坊」页签时，编辑器运行在该页签里，MCP 工具操作的就是这个实例（与用户同屏）。页签关闭或页面刷新后实例消失，工具会返回「编辑器未连接」，此时提示用户重新打开页签，不要改去操作桌面应用。侧栏模式只支持 `.nbt` 和 `.litematic`，收到 `.mcstructure` 需求时说明需要桌面版。
 - 打开指定结构用 `open_project`，传桌面所在机器的绝对 `path`。从头搭建用 `new_project`，用 `minecraft_version` 指定 Java 正式版，例如 `{"name":"石砖门楼","minecraft_version":"1.21.1"}`。省略版本时沿用该会话的目标项目。只有用户已授权丢弃修改时才传 `discard_unsaved: true`。
 
 ## 选材和搭建

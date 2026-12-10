@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { listJigsawFiles } from '../src/desktop.js';
 import { generateJigsaw } from '../src/jigsaw-generation.js';
 import { indexJigsawDirectory, jigsawResourceReader, readJigsawConfig } from '../src/jigsaw-resources.js';
-import { encodeStructure } from '../src/structure.js';
 
 const port = (pos, orientation, data) => ({
   pos, state: { name: 'minecraft:jigsaw', properties: { orientation } }, blockEntity: data,
@@ -49,22 +50,44 @@ test('generates a deterministic rotated chain, replaces jigsaws, and tries the f
   assert.deepEqual(anchored.project.blocks.find(block => block.state.name === 'test:marker').pos, [7, 15, 3]);
 });
 
-test('indexes modern and legacy directory layouts and reads native NBT templates', async () => {
+test('indexes modern and legacy data pack layouts and uses templates from the native bridge', async t => {
   const data = fixture();
-  const files = [];
-  const put = (name, bytes) => files.push(Object.assign(new File([bytes], name.split('/').at(-1)), { webkitRelativePath: 'pack/data/test/' + name }));
-  put('worldgen/structure/start.json', JSON.stringify(data.generation));
-  for (const [id, value] of Object.entries(data.pools)) put('worldgen/template_pool/' + id.split(':')[1] + '.json', JSON.stringify(value));
+  const configs = new Map([['data/test/worldgen/structure/start.json', data.generation]]);
+  for (const [id, value] of Object.entries(data.pools)) {
+    configs.set(`data/test/worldgen/template_pool/${id.split(':')[1]}.json`, value);
+  }
+  const templates = new Map();
   for (const [id, template] of Object.entries(data.templates)) {
     const blocks = template.blocks.map(block => ({ ...block, state: typeof block.state === 'string' ? { name: block.state } : block.state }));
-    put((id === 'test:start' ? 'structures/' : 'structure/') + id.split(':')[1] + '.nbt',
-      encodeStructure({ version: 1, name: id, dataVersion: 3955, blocks }, 'nbt'));
+    const directory = id === 'test:start' ? 'structures' : 'structure';
+    templates.set(`data/test/${directory}/${id.split(':')[1]}.nbt`, { ...template, blocks, dataVersion: 3955 });
   }
-  const directory = indexJigsawDirectory(files);
+  globalThis.window = {};
+  t.after(() => { clearMocks(); delete globalThis.window; });
+  const root = '/pack';
+  const loaded = new Set();
+  mockIPC((command, { path }) => {
+    if (command === 'list_jigsaw_files') {
+      assert.equal(path, root);
+      return [...configs.keys(), ...templates.keys()];
+    }
+    assert.ok(path.startsWith(root + '/'));
+    const relative = path.slice(root.length + 1);
+    if (command === 'read_jigsaw_config' && configs.has(relative)) {
+      return new TextEncoder().encode(JSON.stringify(configs.get(relative)));
+    }
+    if (command === 'read_jigsaw_template' && templates.has(relative)) {
+      loaded.add(relative);
+      return templates.get(relative);
+    }
+    assert.fail(`Unexpected ${command} for ${path}`);
+  });
+  const directory = indexJigsawDirectory(await listJigsawFiles(root));
   const reader = jigsawResourceReader(directory);
   const result = await generateJigsaw(reader, await reader.generation('test:start'));
   assert.deepEqual(result.pieces.map(piece => piece.templates[0]), ['test:start', 'test:middle', 'test:cap']);
   assert.equal(result.project.dataVersion, 3955);
+  assert.deepEqual(loaded, new Set(templates.keys()));
 });
 
 test('rejects a child outside its inward-facing parent volume and reports missing referenced pools', async () => {

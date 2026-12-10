@@ -49,11 +49,6 @@
               <button data-command="view-isometric"><i data-icon="box"></i><span>等轴视角</span></button>
               <button data-command="projection-perspective" role="menuitemradio" aria-checked="true"><i data-icon="box"></i><span>透视投影</span></button>
               <button data-command="projection-orthographic" role="menuitemradio" aria-checked="false"><i data-icon="square"></i><span>正交投影</span></button>
-              <div class="hosted-drawers" role="group" aria-label="侧栏面板">
-                <hr role="separator" />
-                <button id="toggle-library" role="menuitemcheckbox" aria-checked="false"><i data-icon="boxes"></i><span>显示方块库</span></button>
-                <button id="toggle-inspector" role="menuitemcheckbox" aria-checked="false"><i data-icon="sliders-horizontal"></i><span>显示属性面板</span></button>
-              </div>
             </div>
           </div>
           <div class="dropdown">
@@ -75,7 +70,7 @@
           <div class="menu" id="export-menu" role="menu" aria-labelledby="export-menu-button" hidden>
             <button data-format="nbt"><i data-icon="file-box"></i><span>Java 版结构</span><small>.nbt</small></button>
             <button data-format="litematic"><i data-icon="layers"></i><span>投影文件</span><small>.litematic</small></button>
-            <button data-format="mcstructure" data-desktop-format hidden disabled><i data-icon="box"></i><span>基岩版结构</span><small>.mcstructure</small></button>
+            <button data-format="mcstructure"><i data-icon="box"></i><span>基岩版结构</span><small>.mcstructure</small></button>
             <hr role="separator" />
             <button id="export-image" disabled><i data-icon="image-down"></i><span>透明图片</span><small>.png</small></button>
           </div>
@@ -238,8 +233,8 @@
       <form id="jigsaw-test-form">
         <div class="dialog-fields">
           <div class="jigsaw-imports">
-            <div><button class="button subtle" id="jigsaw-test-choose-directory" type="button" aria-describedby="jigsaw-test-directory-label"><i data-icon="folder-open"></i>选择数据包目录</button><input id="jigsaw-test-directory" type="file" webkitdirectory multiple hidden /><small id="jigsaw-test-directory-label"></small></div>
-            <div><button class="button subtle" id="jigsaw-test-choose-config" type="button" aria-describedby="jigsaw-test-config-label"><i data-icon="file-box"></i>导入生成配置 JSON</button><input id="jigsaw-test-config" type="file" accept=".json,application/json" hidden /><small id="jigsaw-test-config-label"></small></div>
+            <div><button class="button subtle" id="jigsaw-test-choose-directory" type="button" aria-describedby="jigsaw-test-directory-label"><i data-icon="folder-open"></i>选择数据包目录</button><small id="jigsaw-test-directory-label"></small></div>
+            <div><button class="button subtle" id="jigsaw-test-choose-config" type="button" aria-describedby="jigsaw-test-config-label"><i data-icon="file-box"></i>导入生成配置 JSON</button><small id="jigsaw-test-config-label"></small></div>
           </div>
           <label>起始结构<select id="jigsaw-test-source" required></select></label>
           <div class="jigsaw-settings">
@@ -347,7 +342,7 @@
           <div><h2 id="unsaved-title">有未保存的修改</h2><p id="unsaved-message"></p></div>
         </div>
         <div class="dialog-fields" id="unsaved-format-field" hidden>
-          <label>保存格式<select id="unsaved-format"><option value="litematic">Litematica 投影 (.litematic)</option><option value="nbt">Java 版结构 (.nbt)</option><option value="mcstructure" data-desktop-format hidden disabled>基岩版结构 (.mcstructure)</option></select></label>
+          <label>保存格式<select id="unsaved-format"><option value="litematic">Litematica 投影 (.litematic)</option><option value="nbt">Java 版结构 (.nbt)</option><option value="mcstructure">基岩版结构 (.mcstructure)</option></select></label>
         </div>
         <div class="dialog-actions">
           <button class="button quiet" type="submit" value="cancel" autofocus>取消</button>

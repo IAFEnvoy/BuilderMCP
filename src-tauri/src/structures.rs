@@ -62,6 +62,14 @@ pub struct Structure {
     blocks: Vec<PlacedBlock>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaTemplate {
+    size: [i32; 3],
+    data_version: i32,
+    blocks: Vec<PlacedBlock>,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct PlacedBlock {
     pos: [i32; 3],
@@ -196,34 +204,30 @@ fn check_position(pos: [i32; 3]) -> Result<(), String> {
     Ok(())
 }
 
-fn add_block(
-    blocks: &mut HashMap<[i32; 3], PlacedBlock>,
+fn java_block(
     pos: [i32; 3],
     state: &SceneBlockState,
     entity: Option<&NbtMap>,
     data_version: i32,
     litematic: bool,
-) -> Result<(), String> {
-    if !state.is_air() {
-        check_position(pos)?;
-        let mut block = PlacedBlock {
-            pos,
-            state: state.clone(),
-            block_entity: entity.and_then(|tag| block_entities::read(state, tag)),
-            raw_nbt: None,
-        };
-        if let Some(entity) = entity {
-            let payload = raw_nbt::payload(entity, litematic);
-            if java_entity(&block, data_version).ok().flatten().as_ref() != Some(&payload) {
-                block.raw_nbt = Some(Box::new(raw_nbt::RawNbt::from_nbt(
-                    raw_nbt::Edition::Java,
-                    &payload,
-                )));
-            }
+) -> Result<PlacedBlock, String> {
+    check_position(pos)?;
+    let mut block = PlacedBlock {
+        pos,
+        state: state.clone(),
+        block_entity: entity.and_then(|tag| block_entities::read(state, tag)),
+        raw_nbt: None,
+    };
+    if let Some(entity) = entity {
+        let payload = raw_nbt::payload(entity, litematic);
+        if java_entity(&block, data_version).ok().flatten().as_ref() != Some(&payload) {
+            block.raw_nbt = Some(Box::new(raw_nbt::RawNbt::from_nbt(
+                raw_nbt::Edition::Java,
+                &payload,
+            )));
         }
-        blocks.insert(pos, block);
     }
-    Ok(())
+    Ok(block)
 }
 
 fn java_entity(block: &PlacedBlock, data_version: i32) -> Result<Option<NbtMap>, String> {
@@ -356,10 +360,7 @@ fn read_java_nbt(bytes: &[u8]) -> Result<NbtMap, String> {
     }
 }
 
-fn decode_java(
-    data: &[u8],
-    blocks: &mut HashMap<[i32; 3], PlacedBlock>,
-) -> Result<Option<i32>, String> {
+fn decode_java(data: &[u8], include_air: bool) -> Result<JavaTemplate, String> {
     let root = read_java_nbt(data)?;
     let data_version = root
         .get("DataVersion")
@@ -367,7 +368,9 @@ fn decode_java(
             tag.as_i32()
                 .ok_or_else(|| "结构文件中的 DataVersion 无效。".to_owned())
         })
-        .transpose()?;
+        .transpose()?
+        .filter(|&version| version > 0)
+        .unwrap_or(DEFAULT_DATA_VERSION);
     let invalid = "文件不是有效的 Minecraft Java 版原版结构。";
     let size = root.get("size").and_then(nbt_position).ok_or(invalid)?;
     if size.iter().any(|&dimension| dimension < 0) {
@@ -383,6 +386,8 @@ fn decode_java(
         .iter()
         .map(read_state)
         .collect::<Result<Vec<_>, _>>()?;
+    let mut blocks = Vec::new();
+    let mut indices = HashMap::new();
     for entry in entries {
         let entry = entry.as_compound().ok_or(invalid)?;
         let pos = entry
@@ -400,18 +405,40 @@ fn decode_java(
             .and_then(|index| usize::try_from(index).ok())
             .and_then(|index| palette.get(index))
             .ok_or("结构引用了无效的方块索引。")?;
-        add_block(
-            blocks,
+        if !include_air && state.is_air() {
+            continue;
+        }
+        let block = java_block(
             pos,
             state,
             entry.get("nbt").and_then(NbtValue::as_compound),
-            data_version
-                .filter(|&version| version > 0)
-                .unwrap_or(DEFAULT_DATA_VERSION),
+            data_version,
             false,
         )?;
+        let index = *indices.entry(pos).or_insert(blocks.len());
+        if index == blocks.len() {
+            blocks.push(block);
+        } else {
+            blocks[index] = block;
+        }
     }
-    Ok(data_version)
+    Ok(JavaTemplate {
+        size,
+        data_version,
+        blocks,
+    })
+}
+
+pub fn decode_java_template(data: &[u8]) -> Result<JavaTemplate, String> {
+    let template = decode_java(data, true)?;
+    if template
+        .size
+        .iter()
+        .any(|&dimension| dimension > MAX_COORDINATE)
+    {
+        return Err("模板尺寸超过坐标范围。".into());
+    }
+    Ok(template)
 }
 
 fn decode_litematic(
@@ -484,16 +511,19 @@ fn add_region_blocks(
             .block_entities
             .get(&(x, y, z))
             .map(|entity| entity.nbt.as_ref());
-        add_block(
-            blocks,
-            placed,
-            &palette[index as usize],
-            entity,
-            data_version
-                .filter(|&version| version > 0)
-                .unwrap_or(DEFAULT_DATA_VERSION),
-            true,
-        )?;
+        let state = &palette[index as usize];
+        if !state.is_air() {
+            let block = java_block(
+                placed,
+                state,
+                entity,
+                data_version
+                    .filter(|&version| version > 0)
+                    .unwrap_or(DEFAULT_DATA_VERSION),
+                true,
+            )?;
+            blocks.insert(placed, block);
+        }
     }
     Ok(())
 }
@@ -502,13 +532,21 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
     if data.len() > MAX_STRUCTURE_BYTES {
         return Err("结构文件超过 128 MiB。".into());
     }
-    let mut blocks = HashMap::new();
-    let (label, data_version) = match format {
-        StructureFormat::Nbt => (None, decode_java(data, &mut blocks)?),
-        StructureFormat::Litematic => decode_litematic(data, &mut blocks)?,
-        StructureFormat::Mcstructure => bedrock::decode(data, &mut blocks)?,
+    let mut regions = HashMap::new();
+    let (label, data_version, mut blocks) = match format {
+        StructureFormat::Nbt => {
+            let template = decode_java(data, false)?;
+            (None, Some(template.data_version), template.blocks)
+        }
+        StructureFormat::Litematic => {
+            let (label, version) = decode_litematic(data, &mut regions)?;
+            (label, version, regions.into_values().collect())
+        }
+        StructureFormat::Mcstructure => {
+            let (label, version) = bedrock::decode(data, &mut regions)?;
+            (label, version, regions.into_values().collect())
+        }
     };
-    let mut blocks: Vec<_> = blocks.into_values().collect();
     blocks.sort_unstable_by_key(|block| [block.pos[1], block.pos[2], block.pos[0]]);
     Ok(Structure {
         version: 1,
@@ -746,6 +784,44 @@ mod tests {
     }
 
     #[test]
+    fn jigsaw_template_command_retains_dimensions_explicit_air_and_file_order() {
+        let fixture: Structure = serde_json::from_value(json!({
+            "version": 1, "name": "Template", "dataVersion": 5023,
+            "blocks": [
+                {"pos": [2, 1, 1], "state": {"name": "minecraft:jigsaw", "properties": {"orientation": "east_up"}},
+                    "blockEntity": {
+                        "name": "test:entry", "target": "test:exit", "pool": "test:room", "final_state": "minecraft:stone",
+                        "joint": "aligned", "selection_priority": 0, "placement_priority": 0
+                    }},
+                {"pos": [0, 0, 0], "state": {"name": "minecraft:air"}}
+            ]
+        })).unwrap();
+        let size = [8, 3, 5];
+        let data = encode_java(
+            fixture.data_version,
+            &fixture.blocks.iter().collect::<Vec<_>>(),
+            [0; 3],
+            size,
+        )
+        .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("template.nbt");
+        std::fs::write(&path, &data).unwrap();
+        let template =
+            tauri::async_runtime::block_on(crate::jigsaw_files::read_jigsaw_template(path))
+                .unwrap();
+        assert_eq!(template.size, size);
+        assert_eq!(template.data_version, fixture.data_version);
+        assert_eq!(template.blocks, fixture.blocks);
+        assert_eq!(
+            decode(&data, StructureFormat::Nbt, "Template")
+                .unwrap()
+                .blocks,
+            fixture.blocks[..1]
+        );
+    }
+
+    #[test]
     fn litematic_save_keeps_origin_and_export_rebases() {
         let format = StructureFormat::Litematic;
         let mut expected = project();
@@ -756,6 +832,35 @@ mod tests {
         expected.blocks[0].pos = [0, 0, 0];
         expected.blocks[1].pos = [3, 1, 5];
         assert_eq!(decode(&exported, format, "fallback").unwrap(), expected);
+    }
+
+    #[test]
+    fn litematic_packs_sparse_palette_indices_across_word_boundaries() {
+        let mut fixture = project();
+        fixture.blocks.clear();
+        for y in 0..2 {
+            for z in 0..5 {
+                for x in 0..9 {
+                    if x == 2 && z == 2 {
+                        continue;
+                    }
+                    let level = ((y * 5 + z) * 9 + x) % 5;
+                    fixture.blocks.push(PlacedBlock {
+                        pos: [x, y, z],
+                        state: SceneBlockState::from_parts(
+                            "test:panel".into(),
+                            BTreeMap::from([("level".into(), level.to_string())]),
+                        )
+                        .unwrap(),
+                        block_entity: None,
+                        raw_nbt: None,
+                    });
+                }
+            }
+        }
+        let format = StructureFormat::Litematic;
+        let data = encode(&fixture, format, true).unwrap();
+        assert_eq!(decode(&data, format, "fallback").unwrap(), fixture);
     }
 
     #[test]

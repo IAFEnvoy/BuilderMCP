@@ -1,13 +1,13 @@
 import { blockEntityKind, readBlockEntity, writeBlockEntity } from './block-entities.js';
 
-export const rawTagTypes = ['end', 'byte', 'short', 'int', 'long', 'float', 'double',
+const rawTagTypes = ['byte', 'short', 'int', 'long', 'float', 'double',
   'byte_array', 'string', 'list', 'compound', 'int_array', 'long_array'];
 const limits = { byte: [-128, 127], short: [-32768, 32767], int: [-2147483648, 2147483647] };
 const reserved = new Set(['x', 'y', 'z', 'Pos']);
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sortEntries = value => Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
 
-export function rawFloat(value) {
+function rawFloat(value) {
   return Object.is(value, -0) ? '-0' : Number.isFinite(value) ? value : String(value);
 }
 
@@ -52,7 +52,7 @@ function checkScalar(type, value) {
 function checkTag(tag, depth, budget) {
   if (depth > 64 || --budget.left < 0) throw new Error('Raw NBT 超过标签数量或嵌套深度上限。');
   if (!isObject(tag) || !Object.hasOwn(tag, 'value') || Object.keys(tag).length !== 2 ||
-    !rawTagTypes.includes(tag.type) || tag.type === 'end') throw new Error('每个 NBT 标签需要有效的 type 和 value。');
+    !rawTagTypes.includes(tag.type)) throw new Error('每个 NBT 标签需要有效的 type 和 value。');
   const { type, value } = tag;
   if (type === 'compound') return { type, value: checkCompound(value, depth, budget) };
   if (type === 'list' || type.endsWith('_array')) {
@@ -75,10 +75,6 @@ export function editableNbt(tags) {
   return result;
 }
 
-export function stripNbtPosition(tags) {
-  return Object.fromEntries(sortEntries(tags).filter(([key]) => !reserved.has(key)));
-}
-
 function plainToTag(value) {
   if (typeof value === 'number') return { type: 'int', value };
   if (typeof value === 'bigint') return { type: 'long', value: String(value) };
@@ -87,7 +83,7 @@ function plainToTag(value) {
   return { type: 'compound', value: fromPlainNbt(value) };
 }
 
-export function fromPlainNbt(value) {
+function fromPlainNbt(value) {
   return Object.fromEntries(sortEntries(value).map(([key, item]) => [key, plainToTag(item)]));
 }
 
@@ -101,21 +97,6 @@ function plainValue({ type, value }) {
 
 export function toPlainNbt(tags) {
   return Object.fromEntries(Object.entries(tags).map(([key, tag]) => [key, plainValue(tag)]));
-}
-
-export function importedNbt(state, tags, dataVersion, litematic = false) {
-  if (!tags) return {};
-  tags = stripNbtPosition(tags);
-  if (litematic && Object.hasOwn(tags, 'Id')) {
-    tags.id ??= tags.Id;
-    if (tags.Id.type === tags.id.type && tags.Id.value === tags.id.value) delete tags.Id;
-    tags = Object.fromEntries(sortEntries(tags));
-  }
-  const blockEntity = blockEntityKind(state.name) ? readBlockEntity(state, toPlainNbt(tags)) : undefined;
-  let structured;
-  try { structured = writeBlockEntity(state, blockEntity, dataVersion); } catch { /* Keep unsupported version fields. */ }
-  const matches = structured && JSON.stringify(fromPlainNbt(structured)) === JSON.stringify(tags);
-  return { ...(blockEntity && { blockEntity }), ...(!matches && { rawNbt: { edition: 'java', tags } }) };
 }
 
 export function effectiveNbt(block, dataVersion, edition) {

@@ -1,11 +1,10 @@
+import { chooseJigsawConfig, chooseJigsawDirectory, fileInfo, jigsawConfigFile, listJigsawFiles } from './desktop.js';
 import { runJigsawPreview } from './jigsaw-generation.js';
 import { indexJigsawDirectory, jigsawResourceReader, projectJigsawSource, readJigsawConfig } from './jigsaw-resources.js';
 
 export function bindJigsawTest({ currentTemplate, showResult }) {
   const byId = id => document.getElementById(id);
   const dialog = byId('jigsaw-test-dialog');
-  const folder = byId('jigsaw-test-directory');
-  const configFile = byId('jigsaw-test-config');
   const chooseFolder = byId('jigsaw-test-choose-directory');
   const chooseConfig = byId('jigsaw-test-choose-config');
   const select = byId('jigsaw-test-source');
@@ -74,40 +73,40 @@ export function bindJigsawTest({ currentTemplate, showResult }) {
       if (Number.isInteger(height)) y.value = height;
       report('');
     } catch (error) {
-      if (request === sourceRequest) report(error.message, true);
+      if (request === sourceRequest) report(error instanceof Error ? error.message : String(error), true);
     }
   }
 
-  chooseFolder.addEventListener('click', () => folder.click());
-  chooseConfig.addEventListener('click', () => configFile.click());
-  folder.addEventListener('change', () => {
-    if (!folder.files.length) return;
-    try {
-      directory = { ...indexJigsawDirectory(folder.files), name: folder.files[0].webkitRelativePath.split('/')[0] };
-      updateSources();
-      if (!custom) select.value = select.querySelector('option[value^="structure:"], option[value^="pool:"], option[value^="template:"]')?.value ?? select.value;
-      void defaults();
-    } catch (error) { report(error.message, true); }
-    finally { folder.value = ''; }
-  });
-
-  configFile.addEventListener('change', async () => {
-    const [file] = configFile.files;
-    configFile.value = '';
-    if (!file) return;
+  async function loadSource(load) {
     loading = true;
     updateSources();
     try {
-      custom = { ...await readJigsawConfig(file), name: file.name };
-      updateSources();
-      select.value = 'config';
-      await defaults();
-    } catch (error) { report(error.message, true); }
+      await load();
+    } catch (error) { report(error instanceof Error ? error.message : String(error), true); }
     finally {
       loading = false;
       updateSources();
     }
-  });
+  }
+
+  chooseFolder.addEventListener('click', () => loadSource(async () => {
+    const path = await chooseJigsawDirectory();
+    if (!path) return;
+    directory = { ...indexJigsawDirectory(await listJigsawFiles(path)), name: fileInfo(path).filename };
+    updateSources();
+    if (!custom) select.value = select.querySelector('option[value^="structure:"], option[value^="pool:"], option[value^="template:"]')?.value ?? select.value;
+    await defaults();
+  }));
+
+  chooseConfig.addEventListener('click', () => loadSource(async () => {
+    const path = await chooseJigsawConfig();
+    if (!path) return;
+    const file = jigsawConfigFile(path);
+    custom = { ...await readJigsawConfig(file), name: file.name };
+    updateSources();
+    select.value = 'config';
+    await defaults();
+  }));
 
   select.addEventListener('change', () => { void defaults(); });
   dialog.addEventListener('close', () => { generation++; });
@@ -119,7 +118,6 @@ export function bindJigsawTest({ currentTemplate, showResult }) {
     const controller = new AbortController();
     const cancel = () => controller.abort();
     dialog.addEventListener('close', cancel, { once: true });
-    folder.disabled = configFile.disabled = true;
     updateSources();
     report('正在读取模板和生成结构…');
     try {
@@ -134,12 +132,11 @@ export function bindJigsawTest({ currentTemplate, showResult }) {
         dialog.close();
       }
     } catch (error) {
-      if (!controller.signal.aborted) report(error.message, true);
+      if (!controller.signal.aborted) report(error instanceof Error ? error.message : String(error), true);
     }
     finally {
       dialog.removeEventListener('close', cancel);
       loading = false;
-      folder.disabled = configFile.disabled = false;
       updateSources();
     }
   });
