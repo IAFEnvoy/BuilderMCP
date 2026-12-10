@@ -14,6 +14,7 @@ use nucleation::{
         io::{NbtReadLimits, read_nbt_with_limits, write_nbt},
     },
 };
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     io::{Cursor, Read},
@@ -27,6 +28,45 @@ const BEDROCK_NBT_LIMITS: NbtReadLimits = NbtReadLimits {
 // Version of the Bedrock state palette shipped by Nucleation.
 const PALETTE_VERSION: i32 = 0x0115_3c21;
 const INVALID: &str = "文件不是有效的基岩版 .mcstructure 结构。";
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorldEntities {
+    source_origin: [i32; 3],
+    pub editor_origin: [i32; 3],
+    tags: Vec<RawNbt>,
+}
+
+impl WorldEntities {
+    fn encode(&self, min: [i32; 3], origin: [i32; 3]) -> Result<NbtValue, String> {
+        // Bedrock loads Pos relative to structure_world_origin.
+        let delta: [i64; 3] = std::array::from_fn(|axis| {
+            i64::from(origin[axis]) - i64::from(min[axis]) + i64::from(self.editor_origin[axis])
+                - i64::from(self.source_origin[axis])
+        });
+        let mut entities = Vec::with_capacity(self.tags.len());
+        for raw in &self.tags {
+            let mut tag = raw.to_nbt_with_position()?;
+            if delta != [0; 3]
+                && let Some(NbtValue::List(pos)) = tag.get_mut("Pos")
+                && pos.len() == 3
+            {
+                for (value, offset) in pos.iter_mut().zip(delta) {
+                    if offset == 0 {
+                        continue;
+                    }
+                    match value {
+                        NbtValue::Float(n) => *n = (f64::from(*n) + offset as f64) as f32,
+                        NbtValue::Double(n) => *n += offset as f64,
+                        _ => (),
+                    }
+                }
+            }
+            entities.push(NbtValue::Compound(tag));
+        }
+        Ok(NbtValue::List(entities))
+    }
+}
 
 fn read_root(data: &[u8]) -> Result<NbtMap, String> {
     let mut reader = Cursor::new(data);
@@ -156,7 +196,7 @@ fn normalize_layers(
 pub(super) fn decode(
     data: &[u8],
     blocks: &mut HashMap<[i32; 3], PlacedBlock>,
-) -> Result<(Option<String>, Option<i32>), String> {
+) -> Result<(Option<String>, Option<i32>, Option<WorldEntities>), String> {
     let mut root = read_root(data)?;
     let version = match root.get("format_version") {
         Some(NbtValue::Int(version @ (1 | 2))) => *version,
@@ -180,16 +220,31 @@ pub(super) fn decode(
         .and_then(NbtValue::as_i32);
     // External files record the world's capture location. Reopen our project
     // saves at their original editor coordinates.
+    let source_origin = root.get("structure_world_origin").and_then(nbt_position);
     let origin = if name.is_some() {
-        root.get("structure_world_origin")
-            .and_then(nbt_position)
-            .ok_or(INVALID)?
+        source_origin.ok_or(INVALID)?
     } else {
         [0; 3]
     };
 
     let mut structure = unpack_structure(&mut root, version)?;
-    structure.remove("entities");
+    let entities = match structure.remove("entities") {
+        Some(NbtValue::List(entries)) if !entries.is_empty() => {
+            let tags = entries
+                .iter()
+                .map(|entry| {
+                    let tag = entry.as_compound().ok_or(INVALID)?;
+                    Ok(RawNbt::from_nbt(Edition::Bedrock, tag))
+                })
+                .collect::<Result<Vec<_>, &str>>()?;
+            Some(WorldEntities {
+                source_origin: source_origin.unwrap_or_default(),
+                editor_origin: origin,
+                tags,
+            })
+        }
+        _ => None,
+    };
     let palette = compound_mut(compound_mut(&mut structure, "palette")?, "default")?;
     let position_data = palette.remove("block_position_data");
     let palette = palette
@@ -259,7 +314,7 @@ pub(super) fn decode(
             )));
         }
     }
-    Ok((name, java_version))
+    Ok((name, java_version, entities))
 }
 
 pub(super) fn encode(
@@ -287,6 +342,9 @@ pub(super) fn encode(
     root.insert("structure_world_origin".into(), nbt_vector(origin));
 
     let structure = compound_mut(&mut root, "structure")?;
+    if let Some(entities) = &project.bedrock_entities {
+        structure.insert("entities".into(), entities.encode(min, origin)?);
+    }
     let palette = compound_mut(compound_mut(structure, "palette")?, "default")?;
     let mut position_data = NbtMap::new();
     for block in blocks {
@@ -369,6 +427,70 @@ mod tests {
     use flate2::{Compression, write::ZlibEncoder};
     use serde_json::json;
     use std::io::Write;
+
+    #[test]
+    fn external_entities_survive_project_save_and_export_with_relative_positions() {
+        let format = StructureFormat::Mcstructure;
+        let project: Structure = serde_json::from_value(json!({
+            "version": 1, "name": "Entity fixture", "dataVersion": 3955,
+            "blocks": [{"pos": [0, 0, 0], "state": {"name": "minecraft:stone"}}]
+        }))
+        .unwrap();
+        let mut file = read_root(&super::super::encode(&project, format, true).unwrap()).unwrap();
+        file.remove(BUILDER_METADATA_TAG);
+        file.insert("structure_world_origin".into(), nbt_vector([45, 60, 80]));
+        let entity_position =
+            |values: [f32; 3]| NbtValue::List(values.into_iter().map(NbtValue::Float).collect());
+        let mut entity = nbt_compound([
+            (
+                "identifier",
+                NbtValue::String("minecraft:armor_stand".into()),
+            ),
+            ("UniqueID", NbtValue::Long(i64::MAX)),
+            ("Pos", entity_position([45.5, 60.0, 80.25])),
+        ]);
+        compound_mut(&mut file, "structure").unwrap().insert(
+            "entities".into(),
+            NbtValue::List(vec![NbtValue::Compound(entity.clone())]),
+        );
+        let mut decoded =
+            super::super::decode(&write_root(&file).unwrap(), format, "External").unwrap();
+        assert_eq!(decoded.bedrock_entities.as_ref().unwrap().tags.len(), 1);
+        decoded.blocks[0].pos = [-2, -1, -3];
+        let export = |preserve| {
+            read_root(&super::super::encode(&decoded, format, preserve).unwrap()).unwrap()
+        };
+        let mut exported = export(false);
+        let mut saved = export(true);
+        assert_eq!(
+            saved.get("structure_world_origin"),
+            Some(&nbt_vector([-2, -1, -3]))
+        );
+        assert_eq!(
+            exported.get("structure_world_origin"),
+            Some(&nbt_vector([0; 3]))
+        );
+        entity.insert("Pos".into(), entity_position([0.5, 0.0, 0.25]));
+        assert_eq!(
+            compound_mut(&mut saved, "structure")
+                .unwrap()
+                .get("entities"),
+            Some(&NbtValue::List(vec![NbtValue::Compound(entity.clone())]))
+        );
+        entity.insert("Pos".into(), entity_position([2.5, 1.0, 3.25]));
+        assert_eq!(
+            compound_mut(&mut exported, "structure")
+                .unwrap()
+                .get("entities"),
+            Some(&NbtValue::List(vec![NbtValue::Compound(entity)]))
+        );
+        let reread =
+            super::super::decode(&write_root(&saved).unwrap(), format, "External").unwrap();
+        assert_eq!(
+            super::super::encode(&reread, StructureFormat::Nbt, true).unwrap_err(),
+            "该结构包含基岩版实体，请使用 .mcstructure 保存。"
+        );
+    }
 
     #[test]
     fn bedrock_save_preserves_project_origin_and_dry_and_waterlogged_states() {

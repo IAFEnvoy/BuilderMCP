@@ -148,7 +148,9 @@ MCP 可用 `test_jigsaw_generation` 运行同一套预览。例如 `{"datapack_p
 
 `render_block_states` 使用已导入的资源包渲染 1 至 32 个方块状态，按输入顺序返回 256×256 的透明背景 PNG。缺少模型或纹理时使用紫黑棋盘格，空气返回空白图。`follow_camera` 默认为 `false`，使用默认斜视角。设为 `true` 时，预览沿用当前视口的相机方向和投影方式，并将对应方块居中。
 
-单选方块后，右侧检查器按 JSON Schema 生成旗帜、拼图方块和箱子的 Java 版表单。点击「Raw NBT（危险操作）」可检查、替换或清除整个方块实体。Raw NBT 使用带标签类型的 JSON，保存时须选择与数据相同版别的结构格式。结构化修改保留其他 Raw NBT 字段，两种修改均可撤销。
+单选方块后，右侧检查器按内置 JSON Schema 生成 Java 版表单。目录覆盖 Java 26.3 的 49 种原版方块实体类型，表单按 DataVersion 提供字段，包括告示牌文字、容器物品栏和头颅档案。点击「Raw NBT（危险操作）」可检查、替换或清除整个方块实体。Raw NBT 使用带标签类型的 JSON。结构化修改保留其他 Raw NBT 字段，两种修改均可撤销。
+
+基岩版 `.mcstructure` 保存和导出保留方块实体以及盔甲架等独立实体。独立实体的数据随文件保存，导出时按结构原点换算位置。
 
 Agent 可经 `prompts/list` 发现 `edit_block_entities`，再经 `prompts/get` 读取提示词。独立的文档包含 MCP 参数、带类型的 NBT 示例和扩展 Schema 的约定。[方块实体编辑提示词](BLOCK_ENTITY_AGENT_README.md)
 

@@ -9,9 +9,10 @@ use nucleation::{
     },
     nbt::{
         Endian, NbtMap, NbtValue,
-        io::{NbtReadLimits, read_nbt_with_limits, write_nbt},
+        io::{NbtReadLimits, read_nbt_with_limits},
     },
 };
+use quartz_nbt::io::{Flavor, write_nbt};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -60,6 +61,8 @@ pub struct Structure {
     name: String,
     data_version: i32,
     blocks: Vec<PlacedBlock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bedrock_entities: Option<bedrock::WorldEntities>,
 }
 
 #[derive(Serialize)]
@@ -533,6 +536,7 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
         return Err("结构文件超过 128 MiB。".into());
     }
     let mut regions = HashMap::new();
+    let mut bedrock_entities = None;
     let (label, data_version, mut blocks) = match format {
         StructureFormat::Nbt => {
             let template = decode_java(data, false)?;
@@ -543,7 +547,8 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
             (label, version, regions.into_values().collect())
         }
         StructureFormat::Mcstructure => {
-            let (label, version) = bedrock::decode(data, &mut regions)?;
+            let (label, version, entities) = bedrock::decode(data, &mut regions)?;
+            bedrock_entities = entities;
             (label, version, regions.into_values().collect())
         }
     };
@@ -555,6 +560,7 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
             .filter(|&version| version > 0)
             .unwrap_or(DEFAULT_DATA_VERSION),
         blocks,
+        bedrock_entities,
     })
 }
 
@@ -592,7 +598,13 @@ fn encode_java(
         ("entities", NbtValue::List(Vec::new())),
     ]);
     let mut writer = BufWriter::new(GzEncoder::new(Vec::new(), Compression::fast()));
-    write_nbt(&mut writer, &root, "", Endian::Big).map_err(|error| error.to_string())?;
+    write_nbt(
+        &mut writer,
+        Some(""),
+        &root.into_quartz_nbt(),
+        Flavor::Uncompressed,
+    )
+    .map_err(|error| error.to_string())?;
     let encoder = writer.into_inner().map_err(|error| error.to_string())?;
     encoder.finish().map_err(|error| error.to_string())
 }
@@ -617,7 +629,13 @@ fn add_litematic_metadata(bytes: &[u8], metadata: &NbtMap) -> io::Result<Vec<u8>
     let mut writer = BufWriter::new(GzEncoder::new(Vec::new(), Compression::new(3)));
     writer.write_all(&header)?;
     writer.write_all(&root_name)?;
-    write_nbt(&mut writer, metadata, BUILDER_METADATA_TAG, Endian::Big)?;
+    write_nbt(
+        &mut writer,
+        Some(BUILDER_METADATA_TAG),
+        &metadata.to_quartz_nbt(),
+        Flavor::Uncompressed,
+    )
+    .map_err(io::Error::other)?;
     io::copy(&mut input, &mut writer)?;
     writer
         .into_inner()
@@ -693,6 +711,9 @@ pub fn encode(
     if project.data_version <= 0 {
         return Err("DataVersion 必须是正整数。".into());
     }
+    if format != StructureFormat::Mcstructure && project.bedrock_entities.is_some() {
+        return Err("该结构包含基岩版实体，请使用 .mcstructure 保存。".into());
+    }
 
     let mut blocks = Vec::with_capacity(project.blocks.len());
     let edition = if format == StructureFormat::Mcstructure {
@@ -717,7 +738,15 @@ pub fn encode(
         }
     }
     blocks.sort_unstable_by_key(|block| [block.pos[1], block.pos[2], block.pos[0]]);
-    let first = blocks.first().map_or([0; 3], |block| block.pos);
+    let first = blocks.first().map_or_else(
+        || {
+            project
+                .bedrock_entities
+                .as_ref()
+                .map_or([0; 3], |entities| entities.editor_origin)
+        },
+        |block| block.pos,
+    );
     let (mut min, mut max) = (first, first);
     for block in &blocks {
         for axis in 0..3 {
@@ -780,6 +809,35 @@ mod tests {
                 decode(&data, StructureFormat::Nbt, &expected.name).unwrap(),
                 expected
             );
+        }
+    }
+
+    #[test]
+    fn java_exports_encode_sign_components_with_modified_utf8() {
+        let text = "欢迎 🧱\0";
+        let fixture: Structure = serde_json::from_value(json!({
+            "version": 1, "name": "Sign", "dataVersion": 5023,
+            "blocks": [{"pos": [0, 0, 0], "state": {"name": "minecraft:oak_sign"}, "rawNbt": {
+                "edition": "java", "tags": {
+                    "id": {"type": "string", "value": "minecraft:sign"},
+                    "front_text": {"type": "compound", "value": {
+                        "messages": {"type":"list", "value":[{"type":"string", "value":text}]}
+                    }}
+                }
+            }}]
+        }))
+        .unwrap();
+        for format in [StructureFormat::Nbt, StructureFormat::Litematic] {
+            let data = encode(&fixture, format, true).unwrap();
+            let mut raw = Vec::new();
+            GzDecoder::new(data.as_slice())
+                .read_to_end(&mut raw)
+                .unwrap();
+            assert!(
+                raw.windows(8)
+                    .any(|bytes| bytes == [0xed, 0xa0, 0xbe, 0xed, 0xb7, 0xb1, 0xc0, 0x80])
+            );
+            assert_eq!(decode(&data, format, "Sign").unwrap(), fixture);
         }
     }
 

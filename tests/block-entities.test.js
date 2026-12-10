@@ -41,7 +41,7 @@ test('schema tools validate structured values and preserve unrelated raw tags in
   const data = { lootTable: 'fixture:loot', lootTableSeed: '9223372036854775807' };
   await call('set_block_entity', { pos, data });
   const changed = await call('get_block_entity', { pos, include_raw: true });
-  assert.deepEqual(changed.blockEntity, data);
+  assert.deepEqual(changed.blockEntity, { ...data, items: typedNbt.Items.value.map(item => item.value) });
   assert.deepEqual(changed.rawNbt.Items, typedNbt.Items);
   assert.deepEqual(changed.rawNbt.Custom, typedNbt.Custom);
   assert.deepEqual(changed.rawNbt.LootTableSeed, { type: 'long', value: data.lootTableSeed });
@@ -58,4 +58,51 @@ test('schema tools validate structured values and preserve unrelated raw tags in
   assert.deepEqual((await call('get_block_entity', { pos, include_raw: true })).rawNbt, typedNbt);
   scene.undo();
   assert.deepEqual(await call('get_block_entity', { pos, include_raw: true }), changed);
+});
+
+test('vanilla sign settings round-trip through typed NBT and preserve other text and tags', async () => {
+  const state = 'minecraft:oak_sign';
+  for (const [dataVersion, kind] of [[3337, 'legacy'], [3955, 'json'], [5023, 'literal']]) {
+    const scene = new BuildScene(emptyProject(dataVersion));
+    const call = editorMcp(() => scene, {
+      access: () => 'read_write', edition: () => 'java', catalog: () => ({ state: name => ({ name }) }), status() {},
+    });
+    const { schema } = await call('get_block_entity_schema', { block_id: state });
+    assert.equal(Boolean(schema.properties.backText), kind !== 'legacy');
+    const blockEntity = { frontText: [' 你好 🧱 ', '', '三', ''], frontGlowing: true };
+    if (kind !== 'legacy') Object.assign(blockEntity, { backText: ['Back', '', '', ''], waxed: true });
+    await call('set_blocks', { blocks: [{ pos, state, blockEntity }] });
+    const written = await call('get_block_entity', { pos, include_raw: true });
+    assert.deepEqual(written.blockEntity, blockEntity);
+    const firstLine = kind === 'legacy' ? written.rawNbt.Text1 : written.rawNbt.front_text.value.messages.value[0];
+    assert.equal(firstLine.value, kind === 'literal' ? ' 你好 🧱 ' : '{"text":" 你好 🧱 "}');
+    if (kind !== 'legacy') {
+      written.rawNbt.front_text.value.messages.value = written.rawNbt.front_text.value.messages.value.map((message, index) => {
+        if (kind === 'literal') return { type: 'compound', value: { text: message, ...(index === 2 && { color: { type: 'string', value: 'red' } }) } };
+        return index === 2 ? { type: 'string', value: '{"text":"三","color":"red"}' } : message;
+      });
+      written.rawNbt.Custom = { type: 'long', value: '9223372036854775807' };
+      await call('set_raw_block_entity_nbt', { pos, nbt: written.rawNbt });
+      const rich = written.rawNbt.front_text.value.messages.value[2];
+      await call('set_block_entity', { pos, data: { frontText: ['updated', '', '', ''] } });
+      const changed = await call('get_block_entity', { pos, include_raw: true });
+      assert.deepEqual(changed.rawNbt.front_text.value.messages.value[2], rich);
+      assert.deepEqual(changed.rawNbt.back_text, written.rawNbt.back_text);
+      assert.deepEqual(changed.rawNbt.Custom, written.rawNbt.Custom);
+    }
+  }
+});
+
+test('container inventory edits keep legacy loot settings and reject invalid nested tags', async () => {
+  const scene = new BuildScene(emptyProject());
+  const call = editorMcp(() => scene, { access: () => 'read_write', edition: () => 'java' });
+  const loot = { lootTable: 'fixture:loot', lootTableSeed: '42' };
+  scene.setBlocks([{ pos, state, blockEntity: loot }]);
+  const items = typedNbt.Items.value.map(item => item.value);
+  await call('set_block_entity', { pos, data: { items } });
+  const saved = await call('get_block_entity', { pos, include_raw: true });
+  assert.deepEqual(saved.blockEntity, { ...loot, items });
+  assert.deepEqual(saved.rawNbt.Items, typedNbt.Items);
+  await assert.rejects(call('set_block_entity', { pos, data: { items: [{ Slot: { type: 'byte', value: 128 } }] } }), /NBT byte/);
+  assert.deepEqual(await call('get_block_entity', { pos, include_raw: true }), saved);
 });

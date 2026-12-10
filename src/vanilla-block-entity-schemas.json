@@ -1,0 +1,677 @@
+{
+  "furnace": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "熔炉",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["furnace"],
+    "x-legacy-id": "Furnace",
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 3, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189},
+      "cookingTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "已熔炼刻数", "x-nbt-type": "int", "x-nbt-key": "cooking_time_spent", "x-nbt-before": {"version": 4325, "key": "CookTime", "type": "short"}},
+      "cookingTotalTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "熔炼总刻数", "x-nbt-type": "int", "x-nbt-key": "cooking_total_time", "x-nbt-before": {"version": 4325, "key": "CookTimeTotal", "type": "short"}},
+      "burnTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "剩余燃烧刻数", "x-nbt-type": "int", "x-nbt-key": "lit_time_remaining", "x-nbt-before": {"version": 4325, "key": "BurnTime", "type": "short"}},
+      "totalBurnTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "燃烧总刻数", "x-nbt-type": "int", "x-nbt-key": "lit_total_time", "x-nbt-since": 4325},
+      "speedMultiplier": {"type": "number", "title": "速度倍率", "x-nbt-type": "float", "x-nbt-key": "speed_multiplier", "minimum": 0, "x-nbt-since": 5023},
+      "recipesUsed": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "已使用的配方", "x-nbt-type": "compound", "x-nbt-key": "RecipesUsed", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "chest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "箱子",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["chest", "copper_chest", "exposed_copper_chest", "weathered_copper_chest", "oxidized_copper_chest", "waxed_copper_chest", "waxed_exposed_copper_chest", "waxed_weathered_copper_chest", "waxed_oxidized_copper_chest"],
+    "x-legacy-id": "Chest",
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 27, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189}
+    }
+  },
+  "trapped_chest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "陷阱箱",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["trapped_chest"],
+    "x-legacy-id": "Chest",
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 27, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189}
+    }
+  },
+  "ender_chest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "末影箱",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["ender_chest"],
+    "x-legacy-id": "EnderChest",
+    "properties": {}
+  },
+  "jukebox": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "唱片机",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["jukebox"],
+    "x-legacy-id": "RecordPlayer",
+    "properties": {
+      "RecordItem": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "唱片物品", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "ticks_since_song_started": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "已播放刻数", "x-nbt-type": "long", "minimum": 0}
+    }
+  },
+  "dispenser": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "发射器",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["dispenser"],
+    "x-legacy-id": "Trap",
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 9, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189}
+    }
+  },
+  "dropper": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "投掷器",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["dropper"],
+    "x-legacy-id": "Dropper",
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 9, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189}
+    }
+  },
+  "sign": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "告示牌",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["oak_sign", "spruce_sign", "birch_sign", "acacia_sign", "cherry_sign", "jungle_sign", "dark_oak_sign", "pale_oak_sign", "oak_wall_sign", "spruce_wall_sign", "birch_wall_sign", "acacia_wall_sign", "cherry_wall_sign", "jungle_wall_sign", "dark_oak_wall_sign", "pale_oak_wall_sign", "crimson_sign", "crimson_wall_sign", "warped_sign", "warped_wall_sign", "mangrove_sign", "mangrove_wall_sign", "bamboo_sign", "bamboo_wall_sign", "poplar_sign", "poplar_wall_sign"],
+    "x-legacy-id": "Sign",
+    "properties": {
+      "frontText": {"type": "array", "items": {"type": "string", "maxLength": 4096, "x-preserveWhitespace": true}, "maxItems": 4, "title": "正面文字", "x-nbt-type": "text_list"},
+      "backText": {"type": "array", "items": {"type": "string", "maxLength": 4096, "x-preserveWhitespace": true}, "maxItems": 4, "title": "背面文字", "x-nbt-type": "text_list", "x-nbt-since": 3463},
+      "frontColor": {"type": "string", "maxLength": 256, "title": "正面颜色", "x-nbt-type": "string", "enum": ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"]},
+      "backColor": {"type": "string", "maxLength": 256, "title": "背面颜色", "x-nbt-type": "string", "enum": ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"], "x-nbt-since": 3463},
+      "frontGlowing": {"type": "boolean", "title": "正面发光", "x-nbt-type": "boolean"},
+      "backGlowing": {"type": "boolean", "title": "背面发光", "x-nbt-type": "boolean", "x-nbt-since": 3463},
+      "waxed": {"type": "boolean", "title": "已涂蜡", "x-nbt-type": "boolean", "x-nbt-since": 3463},
+      "allowOperatorFeatures": {"type": "boolean", "title": "允许管理员文本功能", "x-nbt-type": "boolean", "x-nbt-since": 5023}
+    }
+  },
+  "hanging_sign": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "悬挂式告示牌",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["oak_hanging_sign", "spruce_hanging_sign", "birch_hanging_sign", "acacia_hanging_sign", "cherry_hanging_sign", "jungle_hanging_sign", "dark_oak_hanging_sign", "pale_oak_hanging_sign", "crimson_hanging_sign", "warped_hanging_sign", "mangrove_hanging_sign", "bamboo_hanging_sign", "oak_wall_hanging_sign", "spruce_wall_hanging_sign", "birch_wall_hanging_sign", "acacia_wall_hanging_sign", "cherry_wall_hanging_sign", "jungle_wall_hanging_sign", "dark_oak_wall_hanging_sign", "pale_oak_wall_hanging_sign", "crimson_wall_hanging_sign", "warped_wall_hanging_sign", "mangrove_wall_hanging_sign", "bamboo_wall_hanging_sign", "poplar_hanging_sign", "poplar_wall_hanging_sign"],
+    "properties": {
+      "frontText": {"type": "array", "items": {"type": "string", "maxLength": 4096, "x-preserveWhitespace": true}, "maxItems": 4, "title": "正面文字", "x-nbt-type": "text_list"},
+      "backText": {"type": "array", "items": {"type": "string", "maxLength": 4096, "x-preserveWhitespace": true}, "maxItems": 4, "title": "背面文字", "x-nbt-type": "text_list", "x-nbt-since": 3463},
+      "frontColor": {"type": "string", "maxLength": 256, "title": "正面颜色", "x-nbt-type": "string", "enum": ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"]},
+      "backColor": {"type": "string", "maxLength": 256, "title": "背面颜色", "x-nbt-type": "string", "enum": ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"], "x-nbt-since": 3463},
+      "frontGlowing": {"type": "boolean", "title": "正面发光", "x-nbt-type": "boolean"},
+      "backGlowing": {"type": "boolean", "title": "背面发光", "x-nbt-type": "boolean", "x-nbt-since": 3463},
+      "waxed": {"type": "boolean", "title": "已涂蜡", "x-nbt-type": "boolean", "x-nbt-since": 3463},
+      "allowOperatorFeatures": {"type": "boolean", "title": "允许管理员文本功能", "x-nbt-type": "boolean", "x-nbt-since": 5023}
+    }
+  },
+  "mob_spawner": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "刷怪笼",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["spawner"],
+    "x-legacy-id": "MobSpawner",
+    "properties": {
+      "Delay": {"type": "integer", "minimum": 0, "maximum": 32767, "title": "当前延迟", "x-nbt-type": "short"},
+      "MinSpawnDelay": {"type": "integer", "minimum": 0, "maximum": 32767, "title": "最小延迟", "x-nbt-type": "short"},
+      "MaxSpawnDelay": {"type": "integer", "minimum": 0, "maximum": 32767, "title": "最大延迟", "x-nbt-type": "short"},
+      "SpawnCount": {"type": "integer", "minimum": 0, "maximum": 32767, "title": "生成数量", "x-nbt-type": "short"},
+      "MaxNearbyEntities": {"type": "integer", "minimum": 0, "maximum": 32767, "title": "附近实体上限", "x-nbt-type": "short"},
+      "RequiredPlayerRange": {"type": "integer", "minimum": 0, "maximum": 32767, "title": "玩家激活范围", "x-nbt-type": "short"},
+      "SpawnRange": {"type": "integer", "minimum": 0, "maximum": 32767, "title": "生成范围", "x-nbt-type": "short"},
+      "SpawnData": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "生成实体", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "SpawnPotentials": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 256, "title": "生成候选", "x-nbt-type": "compound_list", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "creaking_heart": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "嘎枝之心",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["creaking_heart"],
+    "properties": {
+      "creaking": {"type": "array", "items": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}, "maxItems": 4, "title": "嘎枝 UUID", "x-nbt-type": "int_array", "minItems": 4}
+    }
+  },
+  "piston": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "移动活塞",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["moving_piston"],
+    "x-legacy-id": "Piston",
+    "properties": {
+      "blockState": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "移动方块状态", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "facing": {"type": "integer", "minimum": 0, "maximum": 5, "title": "朝向编号", "x-nbt-type": "int"},
+      "progress": {"type": "number", "title": "移动进度", "x-nbt-type": "float", "minimum": 0, "maximum": 1},
+      "extending": {"type": "boolean", "title": "伸出中", "x-nbt-type": "boolean"},
+      "source": {"type": "boolean", "title": "活塞源", "x-nbt-type": "boolean"}
+    }
+  },
+  "brewing_stand": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "酿造台",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["brewing_stand"],
+    "x-legacy-id": "Cauldron",
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 5, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189},
+      "BrewTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "酿造剩余刻数", "x-nbt-type": "int", "x-nbt-before": {"version": 4325, "key": "BrewTime", "type": "short"}},
+      "Fuel": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "燃料", "x-nbt-type": "int", "x-nbt-before": {"version": 4325, "key": "Fuel", "type": "byte"}},
+      "total_brew_time": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "酿造总刻数", "x-nbt-type": "int", "x-nbt-since": 5023},
+      "total_fuel": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "燃料总量", "x-nbt-type": "int", "x-nbt-since": 5023},
+      "speed_multiplier": {"type": "number", "title": "速度倍率", "x-nbt-type": "float", "minimum": 0, "x-nbt-since": 5023}
+    }
+  },
+  "enchanting_table": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "附魔台",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["enchanting_table"],
+    "x-legacy-id": "EnchantTable",
+    "properties": {
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"}
+    }
+  },
+  "end_portal": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "末地传送门",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["end_portal"],
+    "x-legacy-id": "Airportal",
+    "properties": {}
+  },
+  "beacon": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "信标",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["beacon"],
+    "x-legacy-id": "Beacon",
+    "properties": {
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189},
+      "Levels": {"type": "integer", "minimum": 0, "maximum": 4, "title": "等级", "x-nbt-type": "int"},
+      "primary_effect": {"type": "string", "maxLength": 256, "title": "主要效果", "x-nbt-type": "string", "format": "minecraft-resource-id", "x-nbt-since": 3463},
+      "secondary_effect": {"type": "string", "maxLength": 256, "title": "次要效果", "x-nbt-type": "string", "format": "minecraft-resource-id", "x-nbt-since": 3463},
+      "Primary": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "主要效果编号", "x-nbt-type": "int", "x-nbt-until": 3463},
+      "Secondary": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "次要效果编号", "x-nbt-type": "int", "x-nbt-until": 3463}
+    }
+  },
+  "skull": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "头颅",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["skeleton_skull", "skeleton_wall_skull", "creeper_head", "creeper_wall_head", "dragon_head", "dragon_wall_head", "zombie_head", "zombie_wall_head", "wither_skeleton_skull", "wither_skeleton_wall_skull", "player_head", "player_wall_head", "piglin_head", "piglin_wall_head"],
+    "x-legacy-id": "Skull",
+    "properties": {
+      "profile": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "玩家档案", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-before": {"version": 3837, "key": "SkullOwner"}},
+      "note_block_sound": {"type": "string", "maxLength": 256, "title": "音符盒声音", "x-nbt-type": "string", "format": "minecraft-resource-id", "x-nbt-since": 3337},
+      "custom_name": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-since": 5023}
+    }
+  },
+  "daylight_detector": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "阳光探测器",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["daylight_detector", "daylight_detector_inverted"],
+    "x-legacy-id": "DLDetector",
+    "properties": {}
+  },
+  "hopper": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "漏斗",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["hopper"],
+    "x-legacy-id": "Hopper",
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 5, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189},
+      "TransferCooldown": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647, "title": "传输冷却", "x-nbt-type": "int"}
+    }
+  },
+  "comparator": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "红石比较器",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["comparator"],
+    "x-legacy-id": "Comparator",
+    "properties": {
+      "OutputSignal": {"type": "integer", "minimum": 0, "maximum": 15, "title": "输出信号", "x-nbt-type": "int"}
+    }
+  },
+  "banner": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "旗帜",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["white_banner", "white_wall_banner", "orange_banner", "orange_wall_banner", "magenta_banner", "magenta_wall_banner", "light_blue_banner", "light_blue_wall_banner", "yellow_banner", "yellow_wall_banner", "lime_banner", "lime_wall_banner", "pink_banner", "pink_wall_banner", "gray_banner", "gray_wall_banner", "light_gray_banner", "light_gray_wall_banner", "cyan_banner", "cyan_wall_banner", "purple_banner", "purple_wall_banner", "blue_banner", "blue_wall_banner", "brown_banner", "brown_wall_banner", "green_banner", "green_wall_banner", "red_banner", "red_wall_banner", "black_banner", "black_wall_banner"],
+    "properties": {
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"}
+    }
+  },
+  "structure_block": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "结构方块",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["structure_block"],
+    "x-legacy-id": "Structure",
+    "properties": {
+      "name": {"type": "string", "maxLength": 256, "title": "结构名称", "x-nbt-type": "string"},
+      "author": {"type": "string", "maxLength": 256, "title": "作者", "x-nbt-type": "string"},
+      "metadata": {"type": "string", "maxLength": 256, "title": "数据模式内容", "x-nbt-type": "string"},
+      "posX": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647, "title": "偏移 X", "x-nbt-type": "int"},
+      "posY": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647, "title": "偏移 Y", "x-nbt-type": "int"},
+      "posZ": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647, "title": "偏移 Z", "x-nbt-type": "int"},
+      "sizeX": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "尺寸 X", "x-nbt-type": "int"},
+      "sizeY": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "尺寸 Y", "x-nbt-type": "int"},
+      "sizeZ": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "尺寸 Z", "x-nbt-type": "int"},
+      "mode": {"type": "string", "maxLength": 256, "title": "模式", "x-nbt-type": "string", "enum": ["SAVE", "LOAD", "CORNER", "DATA"]},
+      "rotation": {"type": "string", "maxLength": 256, "title": "旋转", "x-nbt-type": "string", "enum": ["NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"]},
+      "mirror": {"type": "string", "maxLength": 256, "title": "镜像", "x-nbt-type": "string", "enum": ["NONE", "LEFT_RIGHT", "FRONT_BACK"]},
+      "ignoreEntities": {"type": "boolean", "title": "忽略实体", "x-nbt-type": "boolean"},
+      "strict": {"type": "boolean", "title": "严格放置", "x-nbt-type": "boolean"},
+      "powered": {"type": "boolean", "title": "已充能", "x-nbt-type": "boolean"},
+      "showair": {"type": "boolean", "title": "显示空气", "x-nbt-type": "boolean"},
+      "showboundingbox": {"type": "boolean", "title": "显示边界", "x-nbt-type": "boolean"},
+      "integrity": {"type": "number", "title": "完整度", "x-nbt-type": "float", "minimum": 0, "maximum": 1},
+      "seed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "种子", "x-nbt-type": "long"}
+    }
+  },
+  "end_gateway": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "末地折跃门",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["end_gateway"],
+    "x-legacy-id": "EndGateway",
+    "properties": {
+      "Age": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "存在刻数", "x-nbt-type": "long", "minimum": 0},
+      "exit_portal": {"type": "array", "items": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}, "maxItems": 3, "title": "出口坐标", "x-nbt-type": "int_array", "minItems": 3, "x-nbt-before": {"version": 4325, "key": "ExitPortal", "type": "position_compound"}},
+      "ExactTeleport": {"type": "boolean", "title": "精确传送", "x-nbt-type": "boolean"}
+    }
+  },
+  "command_block": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "命令方块",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["command_block", "chain_command_block", "repeating_command_block"],
+    "x-legacy-id": "Control",
+    "properties": {
+      "Command": {"type": "string", "maxLength": 32767, "title": "命令", "x-nbt-type": "string"},
+      "CustomName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text"},
+      "LastOutput": {"type": "string", "maxLength": 4096, "title": "最后输出", "x-nbt-type": "text"},
+      "SuccessCount": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647, "title": "成功次数", "x-nbt-type": "int"},
+      "LastExecution": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "上次执行时间", "x-nbt-type": "long"},
+      "TrackOutput": {"type": "boolean", "title": "记录输出", "x-nbt-type": "boolean"},
+      "UpdateLastExecution": {"type": "boolean", "title": "记录执行时间", "x-nbt-type": "boolean"},
+      "powered": {"type": "boolean", "title": "已充能", "x-nbt-type": "boolean"},
+      "conditionMet": {"type": "boolean", "title": "满足条件", "x-nbt-type": "boolean"},
+      "auto": {"type": "boolean", "title": "自动执行", "x-nbt-type": "boolean"}
+    }
+  },
+  "shulker_box": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "潜影盒",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["shulker_box", "white_shulker_box", "orange_shulker_box", "magenta_shulker_box", "light_blue_shulker_box", "yellow_shulker_box", "lime_shulker_box", "pink_shulker_box", "gray_shulker_box", "light_gray_shulker_box", "cyan_shulker_box", "purple_shulker_box", "blue_shulker_box", "brown_shulker_box", "green_shulker_box", "red_shulker_box", "black_shulker_box"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 27, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189}
+    }
+  },
+  "conduit": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "潮涌核心",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["conduit"],
+    "properties": {
+      "Target": {"type": "array", "items": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}, "maxItems": 4, "title": "目标 UUID", "x-nbt-type": "int_array", "minItems": 4}
+    }
+  },
+  "barrel": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "木桶",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["barrel"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 27, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189}
+    }
+  },
+  "smoker": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "烟熏炉",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["smoker"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 3, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189},
+      "cookingTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "已熔炼刻数", "x-nbt-type": "int", "x-nbt-key": "cooking_time_spent", "x-nbt-before": {"version": 4325, "key": "CookTime", "type": "short"}},
+      "cookingTotalTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "熔炼总刻数", "x-nbt-type": "int", "x-nbt-key": "cooking_total_time", "x-nbt-before": {"version": 4325, "key": "CookTimeTotal", "type": "short"}},
+      "burnTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "剩余燃烧刻数", "x-nbt-type": "int", "x-nbt-key": "lit_time_remaining", "x-nbt-before": {"version": 4325, "key": "BurnTime", "type": "short"}},
+      "totalBurnTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "燃烧总刻数", "x-nbt-type": "int", "x-nbt-key": "lit_total_time", "x-nbt-since": 4325},
+      "speedMultiplier": {"type": "number", "title": "速度倍率", "x-nbt-type": "float", "x-nbt-key": "speed_multiplier", "minimum": 0, "x-nbt-since": 5023},
+      "recipesUsed": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "已使用的配方", "x-nbt-type": "compound", "x-nbt-key": "RecipesUsed", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "blast_furnace": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "高炉",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["blast_furnace"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 3, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189},
+      "cookingTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "已熔炼刻数", "x-nbt-type": "int", "x-nbt-key": "cooking_time_spent", "x-nbt-before": {"version": 4325, "key": "CookTime", "type": "short"}},
+      "cookingTotalTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "熔炼总刻数", "x-nbt-type": "int", "x-nbt-key": "cooking_total_time", "x-nbt-before": {"version": 4325, "key": "CookTimeTotal", "type": "short"}},
+      "burnTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "剩余燃烧刻数", "x-nbt-type": "int", "x-nbt-key": "lit_time_remaining", "x-nbt-before": {"version": 4325, "key": "BurnTime", "type": "short"}},
+      "totalBurnTime": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "燃烧总刻数", "x-nbt-type": "int", "x-nbt-key": "lit_total_time", "x-nbt-since": 4325},
+      "speedMultiplier": {"type": "number", "title": "速度倍率", "x-nbt-type": "float", "x-nbt-key": "speed_multiplier", "minimum": 0, "x-nbt-since": 5023},
+      "recipesUsed": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "已使用的配方", "x-nbt-type": "compound", "x-nbt-key": "RecipesUsed", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "lectern": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "讲台",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["lectern"],
+    "properties": {
+      "Book": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "书", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "Page": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "当前页", "x-nbt-type": "int"}
+    }
+  },
+  "bell": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "钟",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["bell"],
+    "properties": {}
+  },
+  "jigsaw": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "拼图方块",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["jigsaw"],
+    "properties": {}
+  },
+  "campfire": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "营火",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["campfire", "soul_campfire"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 4, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "CookingTimes": {"type": "array", "items": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}, "maxItems": 4, "title": "各格已烹饪刻数", "x-nbt-type": "int_array"},
+      "CookingTotalTimes": {"type": "array", "items": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}, "maxItems": 4, "title": "各格烹饪总刻数", "x-nbt-type": "int_array"}
+    }
+  },
+  "beehive": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "蜂巢与蜂箱",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["bee_nest", "beehive"],
+    "properties": {
+      "bees": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 3, "title": "蜜蜂", "x-nbt-type": "compound_list", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-before": {"version": 3837, "key": "Bees"}},
+      "flower_pos": {"type": "array", "items": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647}, "maxItems": 3, "title": "花的位置", "x-nbt-type": "int_array", "minItems": 3, "x-nbt-before": {"version": 3837, "key": "FlowerPos", "type": "position_compound"}}
+    }
+  },
+  "sculk_sensor": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "幽匿感测体",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["sculk_sensor"],
+    "properties": {
+      "last_vibration_frequency": {"type": "integer", "minimum": 0, "maximum": 15, "title": "最近振动频率", "x-nbt-type": "int"},
+      "listener": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "振动监听器", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "calibrated_sculk_sensor": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "校频幽匿感测体",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["calibrated_sculk_sensor"],
+    "properties": {
+      "last_vibration_frequency": {"type": "integer", "minimum": 0, "maximum": 15, "title": "最近振动频率", "x-nbt-type": "int"},
+      "listener": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "振动监听器", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "sculk_catalyst": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "幽匿催发体",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["sculk_catalyst"],
+    "properties": {
+      "cursors": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 32, "title": "扩散游标", "x-nbt-type": "compound_list", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "sculk_shrieker": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "幽匿尖啸体",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["sculk_shrieker"],
+    "properties": {
+      "warning_level": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "警告级别", "x-nbt-type": "int"},
+      "listener": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "振动监听器", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "chiseled_bookshelf": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "雕纹书架",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["chiseled_bookshelf"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 6, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "last_interacted_slot": {"type": "integer", "minimum": -1, "maximum": 5, "title": "上次交互格", "x-nbt-type": "int"}
+    }
+  },
+  "shelf": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "置物架",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["acacia_shelf", "bamboo_shelf", "birch_shelf", "cherry_shelf", "crimson_shelf", "dark_oak_shelf", "jungle_shelf", "mangrove_shelf", "oak_shelf", "pale_oak_shelf", "spruce_shelf", "warped_shelf", "poplar_shelf"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 3, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "align_items_to_bottom": {"type": "boolean", "title": "物品底部对齐", "x-nbt-type": "boolean"}
+    }
+  },
+  "brushable_block": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "可刷扫方块",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["suspicious_sand", "suspicious_gravel"],
+    "properties": {
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "item": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "考古物品", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "decorated_pot": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "饰纹陶罐",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["decorated_pot"],
+    "properties": {
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "sherds": {"type": "array", "items": {"type": "string", "maxLength": 256}, "maxItems": 4, "title": "陶片 ID", "x-nbt-type": "string_list", "minItems": 4},
+      "item": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器物品", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 3578}
+    }
+  },
+  "crafter": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "合成器",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["crafter"],
+    "properties": {
+      "items": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 9, "title": "物品栏", "x-nbt-type": "compound_list", "x-nbt-key": "Items", "description": "复合值使用带标签类型的 NBT JSON"},
+      "customName": {"type": "string", "maxLength": 4096, "title": "自定义名称", "x-nbt-type": "text", "x-nbt-key": "CustomName"},
+      "lootTable": {"type": "string", "maxLength": 256, "title": "战利品表", "x-nbt-type": "string", "x-nbt-key": "LootTable", "format": "minecraft-resource-id"},
+      "lootTableSeed": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "战利品种子", "x-nbt-type": "long", "x-nbt-key": "LootTableSeed"},
+      "lock": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "容器锁", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON", "x-nbt-since": 4189},
+      "legacyLock": {"type": "string", "maxLength": 256, "title": "容器锁", "x-nbt-type": "string", "x-nbt-key": "Lock", "x-nbt-until": 4189},
+      "disabled_slots": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 8}, "maxItems": 9, "title": "禁用格编号", "x-nbt-type": "int_array"},
+      "crafting_ticks_remaining": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "剩余合成刻数", "x-nbt-type": "int"},
+      "triggered": {"type": "integer", "minimum": 0, "maximum": 1, "title": "触发状态", "x-nbt-type": "int"}
+    }
+  },
+  "trial_spawner": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "试炼刷怪笼",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["trial_spawner"],
+    "properties": {
+      "normal_config": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "普通配置", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "ominous_config": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "不祥配置", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "spawn_data": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "生成数据", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "next_mob_spawns_at": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "下次生成时间", "x-nbt-type": "long"},
+      "cooldown_ends_at": {"type": "string", "maxLength": 20, "format": "int64", "pattern": "^[+-]?[0-9]{1,19}$", "title": "冷却结束时间", "x-nbt-type": "long"},
+      "total_mobs_spawned": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "已生成数量", "x-nbt-type": "int"}
+    }
+  },
+  "vault": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "宝库",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["vault"],
+    "properties": {
+      "config": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "配置", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "shared_data": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "共享数据", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "server_data": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "服务端数据", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "test_block": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "测试方块",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["test_block"],
+    "properties": {
+      "mode": {"type": "string", "maxLength": 256, "title": "模式", "x-nbt-type": "string", "enum": ["start", "log", "fail", "accept"]},
+      "message": {"type": "string", "maxLength": 32767, "title": "消息", "x-nbt-type": "string"},
+      "powered": {"type": "boolean", "title": "已充能", "x-nbt-type": "boolean"}
+    }
+  },
+  "test_instance_block": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "测试实例方块",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["test_instance_block"],
+    "properties": {
+      "data": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}, "title": "测试配置", "x-nbt-type": "compound", "description": "复合值使用带标签类型的 NBT JSON"},
+      "errors": {"type": "array", "items": {"type": "object", "additionalProperties": {"type": "object", "required": ["type", "value"], "properties": {"type": {"enum": ["byte", "short", "int", "long", "float", "double", "byte_array", "string", "list", "compound", "int_array", "long_array"]}, "value": {}}, "additionalProperties": false}}, "maxItems": 256, "title": "错误记录", "x-nbt-type": "compound_list", "description": "复合值使用带标签类型的 NBT JSON"}
+    }
+  },
+  "copper_golem_statue": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "铜傀儡雕像",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["copper_golem_statue"],
+    "properties": {}
+  },
+  "potent_sulfur": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "活性硫黄",
+    "type": "object",
+    "additionalProperties": false,
+    "x-blocks": ["potent_sulfur"],
+    "properties": {
+      "countdown": {"type": "integer", "minimum": 0, "maximum": 2147483647, "title": "倒计时", "x-nbt-type": "int"}
+    }
+  }
+}

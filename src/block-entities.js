@@ -1,7 +1,6 @@
 import legacyPatterns from './banner-patterns.json' with { type: 'json' };
 import schemas from './block-entity-schemas.json' with { type: 'json' };
-
-export { schemas as blockEntitySchemas };
+import { vanillaBlockEntityKind, vanillaSchema } from './vanilla-block-entities.js';
 
 export const DYE_COLORS = {
   white: 0xf9fffe, orange: 0xf9801d, magenta: 0xc74ebd, light_blue: 0x3ab3da,
@@ -32,6 +31,27 @@ export function blockEntityKind(name) {
   return null;
 }
 
+export function blockEntitySchema(state, version) {
+  const kind = vanillaBlockEntityKind(state.name);
+  const vanilla = vanillaSchema(kind, version);
+  const legacy = schemas[blockEntityKind(state.name)];
+  if (!legacy) return vanilla;
+  const properties = { ...legacy.properties, ...extraBlockEntitySchema(state, version)?.properties };
+  if (blockEntityKind(state.name) === 'chest') {
+    properties.lootTable = { ...properties.lootTable, 'x-emptyClears': true };
+    return { ...vanilla, properties };
+  }
+  return { ...legacy, properties };
+}
+
+export function extraBlockEntitySchema(state, version) {
+  const vanilla = vanillaSchema(vanillaBlockEntityKind(state.name), version);
+  const legacy = schemas[blockEntityKind(state.name)];
+  if (!legacy || !vanilla) return vanilla;
+  return { ...vanilla, properties: Object.fromEntries(Object.entries(vanilla.properties)
+    .filter(([key]) => !Object.hasOwn(legacy.properties, key))) };
+}
+
 export function defaultJigsaw(state) {
   const vertical = /^(up|down)_/.test(state.properties?.orientation ?? '');
   const value = Object.fromEntries(Object.entries(schemas.jigsaw.properties).map(([key, field]) => [key, field.default]));
@@ -59,36 +79,63 @@ function schemaValue(schema, value, path = schema.title) {
   const fail = () => { throw new Error(`${path} 不符合方块实体 Schema。`); };
   if (schema.type === 'object') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
+    if (!schema.properties && typeof schema.additionalProperties === 'object') return value;
     if (schema.additionalProperties === false && Object.keys(value).some(key => !Object.hasOwn(schema.properties, key))) return fail();
     if (schema.required?.some(key => value[key] === undefined)) return fail();
     return Object.fromEntries(Object.entries(schema.properties).flatMap(([key, field]) => value[key] === undefined
       ? [] : [[key, schemaValue(field, value[key], path + '.' + key)]]));
   }
   if (schema.type === 'array') {
-    if (!Array.isArray(value) || value.length > schema.maxItems) return fail();
+    if (!Array.isArray(value) || value.length > schema.maxItems || value.length < schema.minItems) return fail();
     return value.map((item, index) => schemaValue(schema.items, item, `${path}[${index}]`));
   }
-  if (schema.type === 'integer') {
-    if (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum) return fail();
+  if (schema.type === 'integer' || schema.type === 'number') {
+    if (!Number.isFinite(value) || schema.type === 'integer' && !Number.isInteger(value) ||
+      value < schema.minimum || value > schema.maximum) return fail();
     return value;
   }
+  if (schema.type === 'boolean') return typeof value === 'boolean' ? value : fail();
   if (typeof value !== 'string') return fail();
+  if (schema['x-emptyClears'] && !value.trim()) return '';
   if (schema.pattern && !new RegExp(schema.pattern).test(schema.format === 'int64' ? value.trim() : value)) return fail();
   if (schema.format === 'minecraft-resource-id') value = id(value);
   else if (schema.format === 'int64') value = lootSeed(value);
-  else value = value.trim();
+  else if (!schema['x-preserveWhitespace'] && schema['x-nbt-type'] !== 'text') value = value.trim();
   if (value.length < schema.minLength || value.length > schema.maxLength || schema.enum && !schema.enum.includes(value)) return fail();
   return value;
 }
 
-export function blockEntityOf(state, value) {
+function validateBlockEntity(state, value, schema) {
   if (value === undefined || value === null) return undefined;
   const kind = blockEntityKind(state.name);
-  const schema = schemas[kind];
   if (!schema) throw new Error('当前方块没有可用的方块实体 Schema。');
   if (kind === 'jigsaw' && typeof value === 'object' && !Array.isArray(value)) value = { ...defaultJigsaw(state), ...value };
-  const data = schemaValue(schema, value);
-  return kind === 'banner' && !data.patterns.length ? undefined : data;
+  return schemaValue(schema, value);
+}
+
+export function blockEntityOf(state, value) {
+  const kind = blockEntityKind(state.name);
+  const data = validateBlockEntity(state, value, schemas[kind]);
+  return kind === 'banner' && !data?.patterns.length ? undefined : data;
+}
+
+export function validateStructuredEntity(state, value, version) {
+  const data = validateBlockEntity(state, value, blockEntitySchema(state, version));
+  const kind = blockEntityKind(state.name);
+  if (!data) return { extra: {}, clear: !kind };
+  const legacy = schemas[kind];
+  const extra = {};
+  const fields = {};
+  for (const [key, entry] of Object.entries(data)) {
+    (legacy && Object.hasOwn(legacy.properties, key) ? fields : extra)[key] = entry;
+  }
+  const blockEntity = kind === 'chest' && !fields.lootTable || !Object.keys(fields).length
+    ? undefined : blockEntityOf(state, fields);
+  if (kind === 'chest' && fields.lootTableSeed !== undefined && !fields.lootTable) {
+    throw new Error('填写战利品种子前需要先填写战利品表 ID。');
+  }
+  const keepLegacy = !Object.keys(fields).length && Object.keys(extra).length > 0;
+  return { blockEntity, extra, keepLegacy };
 }
 
 export function readBlockEntity(state, tag) {

@@ -1,7 +1,8 @@
 import { boundsOf, boxBetween, cellKey, inBox, point, stateOf } from './scene.js';
-import { blockEntityKind, blockEntityOf, blockEntitySchemas } from './block-entities.js';
+import { blockEntityOf, blockEntitySchema } from './block-entities.js';
 import { searchBlockColors } from './block-colors.js';
-import { effectiveNbt } from './raw-nbt.js';
+import { effectiveNbt, readStructuredEntity } from './raw-nbt.js';
+import { vanillaBlockEntityKind } from './vanilla-block-entities.js';
 import specification from './mcp-tools.json' with { type: 'json' };
 
 const readOnlyTools = new Set(specification.tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name));
@@ -45,19 +46,24 @@ export function editorMcp(activeScene, editor) {
       if (typeof block_id !== 'string') throw new Error('Provide a block_id string.');
       const state = stateOf(block_id);
       const currentEdition = edition(project);
-      const kind = currentEdition === 'java' ? blockEntityKind(state.name) : null;
-      return { blockId: state.name, edition: currentEdition, dataVersion: scene.dataVersion, kind, schema: blockEntitySchemas[kind] ?? null };
+      const kind = currentEdition === 'java' ? vanillaBlockEntityKind(state.name) : null;
+      return { blockId: state.name, edition: currentEdition, dataVersion: scene.dataVersion, kind,
+        schema: kind ? blockEntitySchema(state, scene.dataVersion) : null };
     },
     get_block_entity: ({ pos, include_raw = false }, scene, { project }) => {
       if (typeof include_raw !== 'boolean') throw new Error('include_raw must be a boolean.');
       const block = blockAt(scene, pos);
-      const data = { pos: block.pos, state: block.state, edition: edition(project), dataVersion: scene.dataVersion, blockEntity: block.blockEntity ?? null };
+      const currentEdition = edition(project);
+      const data = { pos: block.pos, state: block.state, edition: currentEdition, dataVersion: scene.dataVersion,
+        blockEntity: (currentEdition === 'java' ? readStructuredEntity(block, scene.dataVersion) : block.blockEntity) ?? null };
       if (include_raw) data.rawNbt = effectiveNbt(block, scene.dataVersion, data.edition);
       return data;
     },
     set_block_entity: ({ pos, data }, scene, { project }) => {
       const block = blockAt(scene, pos);
-      if (edition(project) !== 'java' || !blockEntityKind(block.state.name)) throw new Error('This block has no structured block entity schema in the active edition.');
+      if (edition(project) !== 'java' || !Object.keys(blockEntitySchema(block.state, scene.dataVersion)?.properties ?? {}).length) {
+        throw new Error('This block has no editable block entity fields in the active edition.');
+      }
       if (data === undefined) throw new Error('Provide data or null.');
       return { changes: scene.setBlocks([{ pos: block.pos, state: block.state, blockEntity: data }]) };
     },

@@ -299,6 +299,7 @@ kbd {
 .block-entity-fields { display: grid; gap: 6px; }
 .block-entity-fields .property { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 .block-entity-fields input { height: 28px; padding: 0 5px; font: 10px var(--mono); }
+.block-entity-fields textarea { width: 100%; min-height: 64px; resize: vertical; padding: 5px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: #171b22; font: 10px var(--mono); }
 .block-entity-items { display: grid; gap: 6px; }
 .block-entity-items:empty { display: none; }
 .block-entity-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: start; }

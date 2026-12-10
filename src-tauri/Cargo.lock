@@ -369,6 +369,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "nucleation",
+ "quartz_nbt",
  "reqwest",
  "rmcp",
  "serde",

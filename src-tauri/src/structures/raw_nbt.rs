@@ -107,7 +107,11 @@ impl RawNbt {
     }
 
     pub fn to_nbt(&self) -> Result<NbtMap, String> {
-        Ok(payload(&to_map(&self.tags)?, false))
+        Ok(payload(&self.to_nbt_with_position()?, false))
+    }
+
+    pub fn to_nbt_with_position(&self) -> Result<NbtMap, String> {
+        to_map(&self.tags)
     }
 }
 

@@ -1,4 +1,5 @@
-import { blockEntityKind, readBlockEntity, writeBlockEntity } from './block-entities.js';
+import { blockEntityKind, extraBlockEntitySchema, readBlockEntity, writeBlockEntity } from './block-entities.js';
+import { readVanillaFields, vanillaBlockEntityKind, writeVanillaFields } from './vanilla-block-entities.js';
 
 const rawTagTypes = ['byte', 'short', 'int', 'long', 'float', 'double',
   'byte_array', 'string', 'list', 'compound', 'int_array', 'long_array'];
@@ -105,12 +106,18 @@ export function effectiveNbt(block, dataVersion, edition) {
   return data ? fromPlainNbt(data) : null;
 }
 
-export function updateStructuredNbt(state, rawNbt, data, dataVersion) {
+export function readStructuredEntity(block, version) {
+  const { state, rawNbt, blockEntity } = block;
+  const schema = extraBlockEntitySchema(state, version);
+  const extra = readVanillaFields(schema, vanillaBlockEntityKind(state.name), rawNbt?.edition === 'java' ? rawNbt.tags : null, version);
+  return Object.keys(extra).length ? { ...blockEntity, ...extra } : blockEntity;
+}
+
+function updateLegacyFields(state, tags, data, dataVersion) {
   const kind = blockEntityKind(state.name);
-  if (rawNbt?.edition !== 'java' || !kind) return rawNbt;
-  const tags = { ...rawNbt.tags };
+  if (!kind) return;
   const previous = readBlockEntity(state, toPlainNbt(tags));
-  if (data && JSON.stringify(previous) === JSON.stringify(data)) return rawNbt;
+  if (JSON.stringify(previous) === JSON.stringify(data)) return;
   const structured = writeBlockEntity(state, data, dataVersion);
   const fields = kind === 'banner' ? ['patterns', 'Patterns']
     : kind === 'chest' ? ['LootTable', 'LootTableSeed'] : Object.keys(structured ?? {}).filter(key => key !== 'id');
@@ -120,5 +127,16 @@ export function updateStructuredNbt(state, rawNbt, data, dataVersion) {
     Object.assign(tags, values);
     tags.id ??= id;
   }
-  return { ...rawNbt, tags: Object.fromEntries(sortEntries(tags)) };
+}
+
+export function updateStructuredNbt(state, rawNbt, { blockEntity, extra, clear }, version) {
+  if (rawNbt && rawNbt.edition !== 'java') return rawNbt;
+  if (!rawNbt && !Object.keys(extra).length) return undefined;
+  const tags = { ...rawNbt?.tags };
+  updateLegacyFields(state, tags, blockEntity, version);
+  const budget = { left: 100_000 };
+  writeVanillaFields(extraBlockEntitySchema(state, version), vanillaBlockEntityKind(state.name), tags, extra, clear, version,
+    tag => checkTag(tag, 0, budget));
+  if (!Object.keys(tags).length) return undefined;
+  return { edition: 'java', tags: Object.fromEntries(sortEntries(tags)) };
 }

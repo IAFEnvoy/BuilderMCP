@@ -1344,7 +1344,7 @@ function writeStructure(scene, path, format, overwrite, { preserveOrigin = true 
   return withFileProgress(preserveOrigin ? '正在保存项目' : '正在导出结构', async report => {
     const filename = path ? fileInfo(path).filename : `${safeFilename(scene.name)}.${format}`;
     await report(filename, '编码并写入文件');
-    if (!preserveOrigin && !scene.blocks.size) throw new Error('Place blocks in the scene before exporting.');
+    if (!preserveOrigin && !scene.blocks.size && !scene.bedrockEntities) throw new Error('Place blocks in the scene before exporting.');
     const revision = scene.revision;
     const snapshot = scene.snapshot();
     const saved = await saveStructureFile(snapshot, path, format, overwrite, { preserveOrigin });

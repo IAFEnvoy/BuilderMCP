@@ -11,7 +11,7 @@
         "name": { "type": "string" }, "properties": { "type": "object", "additionalProperties": { "type": "string" } }
       } }
     ] },
-    "blockEntity": { "type": "object", "description": "Schema-validated banner, jigsaw, or chest data. Use get_block_entity_schema with the target block ID for the exact schema." }
+    "blockEntity": { "type": "object", "description": "Schema-validated Java block entity fields. Use get_block_entity_schema with the target block ID for its fields and types." }
   },
   "tools": [
     {
@@ -87,7 +87,7 @@
       }, "dependentRequired": { "from": ["to"], "to": ["from"] } }
     },
     {
-      "name": "get_block_entity_schema", "description": "Get the active edition, DataVersion, and JSON Schema for a block ID. Returns schema null for blocks without a structured editor.",
+      "name": "get_block_entity_schema", "description": "Get the active edition, DataVersion, and built-in Java JSON Schema for a block ID. Returns schema null for blocks outside the catalog and an empty properties object for types without editable fields.",
       "annotations": { "readOnlyHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "required": ["block_id"], "additionalProperties": false, "properties": {
         "block_id": { "type": "string", "description": "Block resource ID, e.g. minecraft:chest." }
@@ -102,7 +102,7 @@
       } }
     },
     {
-      "name": "set_block_entity", "description": "Replace only the schema-controlled block entity fields on an existing Java block. Preserves unrelated raw NBT. Use null to clear the structured fields.",
+      "name": "set_block_entity", "description": "Edit schema-controlled fields on an existing Java block. For a sign, pass frontText or backText arrays of up to four strings. Fields backed by typed NBT are updated when supplied and unrelated tags are retained. Use null to clear the structured settings.",
       "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
       "inputSchema": { "type": "object", "required": ["pos", "data"], "additionalProperties": false, "properties": {
         "pos": { "$ref": "#/$defs/cell" },
@@ -144,7 +144,7 @@
       } }
     },
     {
-      "name": "set_blocks", "description": "Set individual cells in one undoable operation. Optionally set blockEntity for a banner, jigsaw, or an ordinary, trapped, or copper chest. Omit it to preserve existing data for the same block ID, or use null to clear it. Use a null state or minecraft:air to remove a cell.",
+      "name": "set_blocks", "description": "Set individual cells in one undoable operation. Optionally set blockEntity using the target block's Java schema. Omit it to preserve existing data for the same block ID. Use a null state or minecraft:air to remove a cell.",
       "annotations": { "openWorldHint": false },
       "inputSchema": { "type": "object", "required": ["blocks"], "additionalProperties": false, "properties": {
         "blocks": { "type": "array", "maxItems": 20000, "items": { "type": "object", "required": ["pos", "state"], "additionalProperties": false,

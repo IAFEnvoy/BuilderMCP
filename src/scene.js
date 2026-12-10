@@ -1,5 +1,5 @@
 import { dataVersionFor } from './minecraft-versions.js';
-import { blockEntityOf, readBlockEntity } from './block-entities.js';
+import { blockEntityOf, readBlockEntity, validateStructuredEntity } from './block-entities.js';
 import { editableNbt, toPlainNbt, updateStructuredNbt } from './raw-nbt.js';
 
 export const DEFAULT_DATA_VERSION = dataVersionFor('1.21.1');
@@ -127,7 +127,7 @@ export class BuildScene {
     for (const listener of this.listeners) listener(change);
   }
 
-  load({ version, name, dataVersion, blocks }) {
+  load({ version, name, dataVersion, blocks, bedrockEntities }) {
     if (version !== 1 || !Array.isArray(blocks)) throw new Error('项目格式不受支持。');
     const metadata = projectMetadata(name, dataVersion);
     const loaded = new Map();
@@ -137,6 +137,7 @@ export class BuildScene {
       if (!isAir(state.name)) loaded.set(cellKey(pos), placedBlock(pos, state, blockEntityOf(state, input.blockEntity), input.rawNbt));
     }
     this.blocks = loaded;
+    this.bedrockEntities = bedrockEntities;
     Object.assign(this, metadata);
     this.selection = new Set();
     this.history = [];
@@ -146,7 +147,8 @@ export class BuildScene {
   }
 
   snapshot() {
-    return { version: 1, name: this.name, dataVersion: this.dataVersion, blocks: [...this.blocks.values()] };
+    return { version: 1, name: this.name, dataVersion: this.dataVersion, blocks: [...this.blocks.values()],
+      ...(this.bedrockEntities && { bedrockEntities: this.bedrockEntities }) };
   }
 
   get bounds() { return boundsOf(this.blocks.values()); }
@@ -214,9 +216,9 @@ export class BuildScene {
       const before = updates.has(key) ? updates.get(key) : this.blocks.get(key);
       const previous = before?.state.name === state.name ? before : null;
       const editingEntity = Object.hasOwn(input, 'blockEntity');
-      const entity = editingEntity ? blockEntityOf(state, input.blockEntity) : previous?.blockEntity;
-      const raw = editingEntity && previous?.rawNbt
-        ? updateStructuredNbt(state, previous.rawNbt, entity, this.dataVersion) : previous?.rawNbt;
+      const data = editingEntity ? validateStructuredEntity(state, input.blockEntity, this.dataVersion) : previous;
+      const entity = data?.keepLegacy ? previous?.blockEntity : data?.blockEntity;
+      const raw = editingEntity ? updateStructuredNbt(state, previous?.rawNbt, { ...data, blockEntity: entity }, this.dataVersion) : previous?.rawNbt;
       updates.set(key, placedBlock(pos, state, entity, raw));
     }
     return this.apply(updates, selection);
@@ -236,7 +238,8 @@ export class BuildScene {
     const { min, max, size } = boxBetween(point(a), point(b));
     const state = stateOf(input);
     if (isAir(state.name)) return this.removeBox(min, max);
-    const blockEntity = blockEntityOf(state, entity);
+    const data = validateStructuredEntity(state, entity, this.dataVersion);
+    const initialRaw = updateStructuredNbt(state, undefined, data, this.dataVersion);
     const volume = size[0] * size[1] * size[2];
     const interior = size.reduce((n, edge) => n * Math.max(0, edge - 2), 1);
     if (volume > MAX_FILL_VOLUME) throw new Error('填充区域超过 200 万格。');
@@ -255,10 +258,10 @@ export class BuildScene {
           const key = cellKey(pos);
           const before = this.blocks.get(key);
           const previous = before?.state.name === state.name ? before : null;
-          const data = entity === undefined ? previous?.blockEntity : blockEntity;
-          const raw = entity !== undefined && previous?.rawNbt
-            ? updateStructuredNbt(state, previous.rawNbt, data, this.dataVersion) : previous?.rawNbt;
-          updates.set(key, placedBlock(pos, state, data, raw));
+          const blockEntity = entity === undefined || data.keepLegacy ? previous?.blockEntity : data.blockEntity;
+          const raw = entity === undefined ? previous?.rawNbt : previous?.rawNbt
+            ? updateStructuredNbt(state, previous.rawNbt, { ...data, blockEntity }, this.dataVersion) : initialRaw;
+          updates.set(key, placedBlock(pos, state, blockEntity, raw));
         }
       }
     }
