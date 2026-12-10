@@ -134,11 +134,27 @@ impl ListenerState {
 pub struct Bridge {
     app: AppHandle,
     ready: AtomicBool,
-    pending: Mutex<HashMap<Uuid, oneshot::Sender<Reply>>>,
+    pending: Mutex<HashMap<Uuid, PendingRequest>>,
     sessions: Mutex<HashMap<Uuid, SessionInfo>>,
     listener: Mutex<ListenerState>,
     config: PathBuf,
     tools: Vec<Tool>,
+}
+
+struct PendingRequest {
+    reply: oneshot::Sender<Reply>,
+    started: bool,
+}
+
+fn mark_request_started(pending: &mut HashMap<Uuid, PendingRequest>, id: Uuid) -> bool {
+    let Some(request) = pending.get_mut(&id) else {
+        return false;
+    };
+    if request.started {
+        return false;
+    }
+    request.started = true;
+    true
 }
 
 #[derive(Serialize)]
@@ -181,7 +197,13 @@ impl Bridge {
             if pending.len() >= 32 {
                 return Err("Too many requests are waiting for the editor.".into());
             }
-            pending.insert(id, send);
+            pending.insert(
+                id,
+                PendingRequest {
+                    reply: send,
+                    started: false,
+                },
+            );
         }
         let _pending = Pending { bridge: self, id };
         self.app
@@ -543,8 +565,8 @@ pub fn mcp_reply(
     error: Option<String>,
 ) -> Result<(), String> {
     let id = Uuid::parse_str(&id).map_err(|error| error.to_string())?;
-    if let Some(sender) = state.pending.lock().unwrap().remove(&id) {
-        let _ = sender.send(match error {
+    if let Some(request) = state.pending.lock().unwrap().remove(&id) {
+        let _ = request.reply.send(match error {
             Some(error) => Err(error),
             None => Ok(value.unwrap_or(Value::Null)),
         });
@@ -552,9 +574,32 @@ pub fn mcp_reply(
     Ok(())
 }
 
+#[tauri::command]
+pub fn mcp_request_start(state: State<'_, Arc<Bridge>>, id: Uuid) -> bool {
+    mark_request_started(&mut state.pending.lock().unwrap(), id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_request_can_be_started_once_and_expires_before_start() {
+        let id = Uuid::new_v4();
+        let (reply, _receive) = oneshot::channel();
+        let mut pending = HashMap::from([(
+            id,
+            PendingRequest {
+                reply,
+                started: false,
+            },
+        )]);
+
+        assert!(mark_request_started(&mut pending, id));
+        assert!(!mark_request_started(&mut pending, id));
+        pending.remove(&id);
+        assert!(!mark_request_started(&mut pending, id));
+    }
 
     #[test]
     fn access_modes_follow_read_only_annotations_and_pack_import_requires_consent() {

@@ -120,7 +120,7 @@ MCP 可用 `test_jigsaw_generation` 运行同一套预览。例如 `{"datapack_p
 
 代表色来自当前资源包中默认方块模型的纹理，按模型面面积和像素透明度加权，使用动画首帧和编辑器的方块染色。缺少可采样纹理的方块不参与匹配。查询在 CIE L*a*b* 中以 CIEDE2000 色差 `deltaE` 升序排列，`similarity` 为 `max(0, 100 - deltaE)`。
 
-`import_resource_pack` 接受运行编辑器的机器上的绝对 `path`。桌面版按原路径链接 ZIP、JAR 和包含 `assets` 的解包资源包目录，侧栏模式支持 ZIP 和 JAR。用户需要先在「工具 → MCP 设置」勾选「允许 MCP 导入资源包」。权限仅在本次编辑器会话有效。导入成功后，新包位于全局资源包列表顶部，可用 `search_palette` 查询方块。
+`import_resource_pack` 接受运行编辑器的机器上的绝对 `path`。桌面版按原路径链接 ZIP、JAR 和包含 `assets` 的解包资源包目录。用户需要先在「工具 → MCP 设置」勾选「允许 MCP 导入资源包」。权限仅在本次编辑器会话有效。导入成功后，新包位于全局资源包列表顶部，可用 `search_palette` 查询方块。
 
 调用 `select_box` 和 `copy_selection` 后，向 `paste_selection` 传入目标 `origin` 即可放置副本。每个 MCP 会话有自己的剪贴板，可以跨该会话接管的不同项目粘贴。
 
@@ -152,7 +152,7 @@ MCP 可用 `test_jigsaw_generation` 运行同一套预览。例如 `{"datapack_p
 
 单选方块后，右侧检查器按内置 JSON Schema 生成 Java 版表单。目录覆盖 Java 26.3 的 49 种原版方块实体类型，表单按 DataVersion 提供字段，包括告示牌文字、容器物品栏和头颅档案。点击「Raw NBT（危险操作）」可检查、替换或清除整个方块实体。Raw NBT 使用带标签类型的 JSON。结构化修改保留其他 Raw NBT 字段，两种修改均可撤销。
 
-基岩版 `.mcstructure` 保存和导出保留方块实体以及盔甲架等独立实体。独立实体的数据随文件保存，导出时按结构原点换算位置。
+Java `.nbt`、`.litematic` 和基岩版 `.mcstructure` 都能保存本版别的方块实体和盔甲架等独立实体。独立实体的数据随文件保存，导出时按结构原点换算位置。包含无法跨版写入的实体数据时，保存会报错并保留目标文件。
 
 Agent 可经 `prompts/list` 发现 `edit_block_entities`，再经 `prompts/get` 读取提示词。独立的文档包含 MCP 参数、带类型的 NBT 示例和扩展 Schema 的约定。[方块实体编辑提示词](BLOCK_ENTITY_AGENT_README.md)
 

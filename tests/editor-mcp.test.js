@@ -1,7 +1,50 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { emit } from '@tauri-apps/api/event';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { connectMcp } from '../src/desktop.js';
 import { editorMcp } from '../src/editor-mcp.js';
 import { BuildScene, emptyProject, stateOf } from '../src/scene.js';
+
+test('the desktop bridge skips an MCP write that expired while waiting in the queue', async t => {
+  globalThis.window = { crypto: globalThis.crypto };
+  t.after(() => { clearMocks(); delete globalThis.window; });
+  const started = Promise.withResolvers();
+  const unblock = Promise.withResolvers();
+  const replied = Promise.withResolvers();
+  const pending = new Set(['slow', 'expired', 'next']);
+  const dispatched = [];
+  const replies = [];
+  mockIPC((command, args) => {
+    if (command === 'mcp_ready') return {};
+    if (command === 'mcp_request_start') return pending.has(args.id);
+    if (command === 'mcp_reply') {
+      replies.push(args.id);
+      if (args.id === 'next') replied.resolve();
+      return;
+    }
+    assert.fail(`Unexpected desktop command ${command}`);
+  }, { shouldMockEvents: true });
+
+  await connectMcp(async name => {
+    dispatched.push(name);
+    if (name === 'slow') {
+      started.resolve();
+      await unblock.promise;
+    }
+    return {};
+  }, () => {});
+  const enqueue = (id, name = id) => emit('builder-mcp-request', { id, name, arguments: {}, sessionId: 'test' });
+  await enqueue('slow');
+  await started.promise;
+  await enqueue('expired', 'fill_box');
+  await enqueue('next');
+  pending.delete('expired');
+  unblock.resolve();
+  await replied.promise;
+  assert.deepEqual(dispatched, ['slow', 'next']);
+  assert.deepEqual(replies, ['slow', 'next']);
+});
 
 test('MCP checks current permissions and targets the active project for every request', async () => {
   const first = new BuildScene(emptyProject());

@@ -21,6 +21,7 @@ use std::{
 
 mod bedrock;
 mod block_entities;
+mod java_entities;
 mod raw_nbt;
 
 pub const MAX_STRUCTURE_BYTES: usize = 128 * 1024 * 1024;
@@ -54,7 +55,7 @@ impl StructureFormat {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Structure {
     version: u8,
@@ -63,6 +64,8 @@ pub struct Structure {
     blocks: Vec<PlacedBlock>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bedrock_entities: Option<bedrock::WorldEntities>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    java_entities: Vec<java_entities::WorldEntity>,
 }
 
 #[derive(Serialize)]
@@ -365,6 +368,10 @@ fn read_java_nbt(bytes: &[u8]) -> Result<NbtMap, String> {
 
 fn decode_java(data: &[u8], include_air: bool) -> Result<JavaTemplate, String> {
     let root = read_java_nbt(data)?;
+    decode_java_blocks(&root, include_air)
+}
+
+fn decode_java_blocks(root: &NbtMap, include_air: bool) -> Result<JavaTemplate, String> {
     let data_version = root
         .get("DataVersion")
         .map(|tag| {
@@ -537,12 +544,16 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
     }
     let mut regions = HashMap::new();
     let mut bedrock_entities = None;
+    let mut java_entities = Vec::new();
     let (label, data_version, mut blocks) = match format {
         StructureFormat::Nbt => {
-            let template = decode_java(data, false)?;
+            let root = read_java_nbt(data)?;
+            java_entities = java_entities::read_template(&root)?;
+            let template = decode_java_blocks(&root, false)?;
             (None, Some(template.data_version), template.blocks)
         }
         StructureFormat::Litematic => {
+            java_entities = java_entities::read_litematic(&read_java_nbt(data)?)?;
             let (label, version) = decode_litematic(data, &mut regions)?;
             (label, version, regions.into_values().collect())
         }
@@ -561,6 +572,7 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
             .unwrap_or(DEFAULT_DATA_VERSION),
         blocks,
         bedrock_entities,
+        java_entities,
     })
 }
 
@@ -569,7 +581,12 @@ fn encode_java(
     blocks: &[&PlacedBlock],
     offset: [i32; 3],
     size: [i32; 3],
+    entities: &[java_entities::WorldEntity],
 ) -> Result<Vec<u8>, String> {
+    // Each block contributes a compound, its state index, a position list and three coordinates.
+    if blocks.len() > NBT_LIMITS.max_nodes / 6 {
+        return Err("方块数超过 Java NBT 读写上限，请分区保存。".into());
+    }
     let mut indices = HashMap::new();
     let mut palette = Vec::new();
     let mut entries = Vec::with_capacity(blocks.len());
@@ -595,9 +612,21 @@ fn encode_java(
         ("size", nbt_vector(size)),
         ("palette", NbtValue::List(palette)),
         ("blocks", NbtValue::List(entries)),
-        ("entities", NbtValue::List(Vec::new())),
+        (
+            "entities",
+            NbtValue::List(
+                entities
+                    .iter()
+                    .map(|entity| entity.to_template(offset))
+                    .collect::<Result<_, _>>()?,
+            ),
+        ),
     ]);
-    let mut writer = BufWriter::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    validate_java_nbt_compound(&root, 0, &mut 1)?;
+    let mut writer = BufWriter::new(BoundedNbtWriter {
+        output: GzEncoder::new(Vec::new(), Compression::fast()),
+        bytes: 0,
+    });
     write_nbt(
         &mut writer,
         Some(""),
@@ -606,7 +635,83 @@ fn encode_java(
     )
     .map_err(|error| error.to_string())?;
     let encoder = writer.into_inner().map_err(|error| error.to_string())?;
-    encoder.finish().map_err(|error| error.to_string())
+    encoder.output.finish().map_err(|error| error.to_string())
+}
+
+fn validate_java_nbt_compound(
+    entries: &NbtMap,
+    depth: usize,
+    nodes: &mut usize,
+) -> Result<(), String> {
+    for (key, value) in entries.iter() {
+        validate_java_nbt_string(key)?;
+        validate_java_nbt(value, depth + 1, nodes)?;
+    }
+    Ok(())
+}
+
+fn validate_java_nbt_string(value: &str) -> Result<(), String> {
+    let bytes: usize = value
+        .encode_utf16()
+        .map(|unit| match unit {
+            1..=0x7f => 1,
+            0..=0x7ff => 2,
+            _ => 3,
+        })
+        .sum();
+    if bytes > NBT_LIMITS.max_string_bytes {
+        return Err("结构超过 Java NBT 字符串长度上限。".into());
+    }
+    Ok(())
+}
+
+fn validate_java_nbt(tag: &NbtValue, depth: usize, nodes: &mut usize) -> Result<(), String> {
+    *nodes += 1;
+    if depth > NBT_LIMITS.max_depth || *nodes > NBT_LIMITS.max_nodes {
+        return Err("结构超过 Java NBT 标签数量或嵌套深度上限，请分区保存。".into());
+    }
+    let collection = |length| {
+        if length > NBT_LIMITS.max_collection_items {
+            Err("结构超过 Java NBT 集合长度上限。".into())
+        } else {
+            Ok(())
+        }
+    };
+    match tag {
+        NbtValue::Compound(entries) => validate_java_nbt_compound(entries, depth, nodes),
+        NbtValue::List(entries) => {
+            collection(entries.len())?;
+            for entry in entries {
+                validate_java_nbt(entry, depth + 1, nodes)?;
+            }
+            Ok(())
+        }
+        NbtValue::String(value) => validate_java_nbt_string(value),
+        NbtValue::ByteArray(values) => collection(values.len()),
+        NbtValue::IntArray(values) => collection(values.len()),
+        NbtValue::LongArray(values) => collection(values.len()),
+        _ => Ok(()),
+    }
+}
+
+struct BoundedNbtWriter<W> {
+    output: W,
+    bytes: usize,
+}
+
+impl<W: Write> Write for BoundedNbtWriter<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.len() > MAX_STRUCTURE_BYTES - self.bytes {
+            return Err(io::Error::other("结构解压后超过 128 MiB，请分区保存。"));
+        }
+        let written = self.output.write(data)?;
+        self.bytes += written;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
 }
 
 fn add_litematic_metadata(bytes: &[u8], metadata: &NbtMap) -> io::Result<Vec<u8>> {
@@ -626,7 +731,10 @@ fn add_litematic_metadata(bytes: &[u8], metadata: &NbtMap) -> io::Result<Vec<u8>
 
     // Nucleation has no general Litematica metadata hook. A named NBT root
     // compound has the same encoding as a compound field in the root payload.
-    let mut writer = BufWriter::new(GzEncoder::new(Vec::new(), Compression::new(3)));
+    let mut writer = BufWriter::new(BoundedNbtWriter {
+        output: GzEncoder::new(Vec::new(), Compression::new(3)),
+        bytes: 0,
+    });
     writer.write_all(&header)?;
     writer.write_all(&root_name)?;
     write_nbt(
@@ -640,6 +748,7 @@ fn add_litematic_metadata(bytes: &[u8], metadata: &NbtMap) -> io::Result<Vec<u8>
     writer
         .into_inner()
         .map_err(|error| error.into_error())?
+        .output
         .finish()
 }
 
@@ -654,8 +763,13 @@ fn encode_litematic(
         return Err("投影的包围盒超过 1600 万格。".into());
     }
     let mut region = build_region(blocks, offset, origin, size)?;
+    let mut entity_nodes = 0;
+    for entity in &project.java_entities {
+        region.add_entity(entity.to_litematic(offset, origin, &mut entity_nodes)?);
+    }
     for block in blocks {
         if let Some(tag) = java_entity(block, project.data_version)? {
+            validate_java_nbt_compound(&tag, 4, &mut entity_nodes)?;
             let id = tag
                 .get("id")
                 .and_then(NbtValue::as_string)
@@ -714,6 +828,9 @@ pub fn encode(
     if format != StructureFormat::Mcstructure && project.bedrock_entities.is_some() {
         return Err("该结构包含基岩版实体，请使用 .mcstructure 保存。".into());
     }
+    if format == StructureFormat::Mcstructure && !project.java_entities.is_empty() {
+        return Err("该结构包含 Java 版实体，请使用 .nbt 或 .litematic 保存。".into());
+    }
 
     let mut blocks = Vec::with_capacity(project.blocks.len());
     let edition = if format == StructureFormat::Mcstructure {
@@ -725,6 +842,11 @@ pub fn encode(
         check_position(block.pos)?;
         block.state.validate()?;
         if !block.state.is_air() {
+            if edition == raw_nbt::Edition::Bedrock && block.block_entity.is_some() {
+                return Err(
+                    "该结构包含 Java 版方块实体数据，请使用 .nbt 或 .litematic 保存。".into(),
+                );
+            }
             if block
                 .raw_nbt
                 .as_ref()
@@ -738,23 +860,37 @@ pub fn encode(
         }
     }
     blocks.sort_unstable_by_key(|block| [block.pos[1], block.pos[2], block.pos[0]]);
-    let first = blocks.first().map_or_else(
-        || {
-            project
-                .bedrock_entities
-                .as_ref()
-                .map_or([0; 3], |entities| entities.editor_origin)
-        },
-        |block| block.pos,
+    let positions = blocks.iter().map(|block| block.pos).chain(
+        project
+            .java_entities
+            .iter()
+            .flat_map(|entity| entity.bounds_positions()),
     );
+    let mut positions = positions.peekable();
+    let first = positions.peek().copied().unwrap_or_else(|| {
+        project
+            .bedrock_entities
+            .as_ref()
+            .map_or([0; 3], |entities| entities.editor_origin)
+    });
     let (mut min, mut max) = (first, first);
-    for block in &blocks {
+    for pos in positions {
+        check_position(pos)?;
         for axis in 0..3 {
-            min[axis] = min[axis].min(block.pos[axis]);
-            max[axis] = max[axis].max(block.pos[axis]);
+            min[axis] = min[axis].min(pos[axis]);
+            max[axis] = max[axis].max(pos[axis]);
         }
     }
-    match format {
+    check_position(min)?;
+    let output_min = match (preserve_origin, format) {
+        (false, _) => [0; 3],
+        (true, StructureFormat::Nbt) => min.map(|n| n.max(0)),
+        (true, _) => min,
+    };
+    let output_max = std::array::from_fn(|axis| output_min[axis] + max[axis] - min[axis]);
+    check_position(output_max)
+        .map_err(|_| "保存后的方块坐标超出编辑器上限，请缩小结构范围。".to_owned())?;
+    let bytes = match format {
         StructureFormat::Nbt => {
             let offset = if preserve_origin {
                 min.map(|n| n.min(0))
@@ -762,7 +898,13 @@ pub fn encode(
                 min
             };
             let size = std::array::from_fn(|axis| max[axis] - offset[axis] + 1);
-            encode_java(project.data_version, &blocks, offset, size)
+            encode_java(
+                project.data_version,
+                &blocks,
+                offset,
+                size,
+                &project.java_entities,
+            )
         }
         StructureFormat::Litematic => {
             let origin = if preserve_origin { min } else { [0; 3] };
@@ -774,7 +916,11 @@ pub fn encode(
             let size = std::array::from_fn(|axis| max[axis] - min[axis] + 1);
             bedrock::encode(project, &blocks, min, origin, size)
         }
+    }?;
+    if bytes.len() > MAX_STRUCTURE_BYTES {
+        return Err("结构文件超过 128 MiB，请分区保存。".into());
     }
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -810,6 +956,124 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn java_world_entities_survive_same_edition_saves_and_exports() {
+        let fixture: Structure = serde_json::from_value(json!({
+            "version": 1, "name": "Entity fixture", "dataVersion": 3955,
+            "blocks": [{"pos": [10, 20, 30], "state": {"name": "minecraft:stone"}}],
+            "javaEntities": [{ "pos": [11.5, 20.25, 30.5], "blockPos": [11, 20, 30], "nbt": {
+                "edition": "java", "tags": {
+                    "id": {"type": "string", "value": "fixture:display"},
+                    "Custom": {"type": "long", "value": "9223372036854775807"},
+                    "Rotation": {"type": "list", "value": [{"type": "float", "value": 90}, {"type": "float", "value": 0}]}
+                }
+            }}]
+        })).unwrap();
+        for format in [StructureFormat::Nbt, StructureFormat::Litematic] {
+            for preserve in [true, false] {
+                let bytes = encode(&fixture, format, preserve).unwrap();
+                let loaded = decode(&bytes, format, "Fixture").unwrap();
+                let entity = serde_json::to_value(&loaded.java_entities[0]).unwrap();
+                assert_eq!(
+                    entity["pos"],
+                    if preserve {
+                        json!([11.5, 20.25, 30.5])
+                    } else {
+                        json!([1.5, 0.25, 0.5])
+                    }
+                );
+                assert_eq!(entity["nbt"]["tags"]["id"]["value"], "fixture:display");
+                assert_eq!(
+                    entity["nbt"]["tags"]["Custom"]["value"],
+                    "9223372036854775807"
+                );
+                assert_eq!(
+                    entity["nbt"]["tags"]["Rotation"]["value"][0]["type"],
+                    "float"
+                );
+            }
+        }
+        assert!(
+            encode(&fixture, StructureFormat::Mcstructure, true)
+                .unwrap_err()
+                .contains("Java 版实体")
+        );
+    }
+
+    #[test]
+    fn cross_edition_save_rejects_structured_java_block_entities() {
+        let fixture: Structure = serde_json::from_value(json!({
+            "version": 1, "name": "Chest", "dataVersion": 3955,
+            "blocks": [{"pos": [0, 0, 0], "state": {"name": "minecraft:chest"},
+                "blockEntity": {"lootTable": "fixture:loot"}}]
+        }))
+        .unwrap();
+        assert!(
+            encode(&fixture, StructureFormat::Mcstructure, true)
+                .unwrap_err()
+                .contains("Java 版方块实体")
+        );
+    }
+
+    #[test]
+    fn java_export_checks_modified_utf8_and_decompressed_limits_before_writing() {
+        assert!(validate_java_nbt_string(&"🧱".repeat(11_000)).is_err());
+        assert!(validate_java_nbt_string(&"🧱".repeat(10_000)).is_ok());
+        let mut writer = BoundedNbtWriter {
+            output: Vec::new(),
+            bytes: MAX_STRUCTURE_BYTES - 1,
+        };
+        assert!(writer.write_all(&[1, 2]).is_err());
+        assert!(writer.output.is_empty());
+    }
+
+    #[test]
+    fn saving_rejects_rebased_blocks_outside_the_readable_coordinate_range() {
+        let mut fixture = project();
+        fixture.blocks[0].pos = [-1_000_000, 0, 0];
+        fixture.blocks[1].pos = [1, 0, 0];
+        for format in [
+            StructureFormat::Nbt,
+            StructureFormat::Litematic,
+            StructureFormat::Mcstructure,
+        ] {
+            assert!(
+                encode(&fixture, format, false)
+                    .unwrap_err()
+                    .contains("坐标")
+            );
+        }
+        assert!(
+            encode(&fixture, StructureFormat::Nbt, true)
+                .unwrap_err()
+                .contains("坐标")
+        );
+        let data = encode(&fixture, StructureFormat::Litematic, true).unwrap();
+        assert_eq!(
+            decode(&data, StructureFormat::Litematic, "Fixture").unwrap(),
+            fixture
+        );
+    }
+
+    #[test]
+    fn litematic_rejects_an_entity_that_would_expand_the_compacted_region() {
+        let fixture: Structure = serde_json::from_value(json!({
+            "version": 1, "name": "Entity bounds", "dataVersion": 3955,
+            "blocks": [],
+            "javaEntities": [{ "pos": [0.5, 0.5, 0.5], "blockPos": [5000, 5000, 0], "nbt": {
+                "edition": "java", "tags": {
+                    "id": {"type": "string", "value": "minecraft:armor_stand"}
+                }
+            }}]
+        }))
+        .unwrap();
+        assert!(
+            encode(&fixture, StructureFormat::Litematic, true)
+                .unwrap_err()
+                .contains("包围盒")
+        );
     }
 
     #[test]
@@ -860,6 +1124,7 @@ mod tests {
             &fixture.blocks.iter().collect::<Vec<_>>(),
             [0; 3],
             size,
+            &[],
         )
         .unwrap();
         let root = tempfile::tempdir().unwrap();

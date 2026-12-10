@@ -134,6 +134,8 @@ export async function connectMcp(dispatch, onSessions) {
   await listen('builder-mcp-request', event => {
     const { id, name, arguments: args, sessionId } = event.payload;
     queue = queue.then(async () => {
+      // A client can cancel or time out while another request is using the editor.
+      if (!await invoke('mcp_request_start', { id })) return;
       let reply;
       try { reply = { value: await dispatch(name, args, sessionId) }; }
       catch (error) { reply = { error: error instanceof Error ? error.message : String(error) }; }

@@ -40,17 +40,15 @@ pub(super) fn payload(tag: &NbtMap, litematic: bool) -> NbtMap {
     for key in ["x", "y", "z", "Pos"] {
         result.remove(key);
     }
-    if litematic {
-        if let Some(alias) = result.remove("Id") {
-            match result.get("id") {
-                None => {
-                    result.insert("id".into(), alias);
-                }
-                Some(id) if id != &alias => {
-                    result.insert("Id".into(), alias);
-                }
-                _ => {}
+    if litematic && let Some(alias) = result.remove("Id") {
+        match result.get("id") {
+            None => {
+                result.insert("id".into(), alias);
             }
+            Some(id) if id != &alias => {
+                result.insert("Id".into(), alias);
+            }
+            _ => {}
         }
     }
     result

@@ -1278,10 +1278,12 @@ function openProjectTabs(sources, { session, reload = false } = {}) {
           if (session) mcpSessions.checkAvailable(session, existing);
           if (reload) {
             checkMcpViewSwitch();
+            const revision = existing.scene.revision;
             const replacement = await readProjectTab(path, report);
             mcpSessions.checkAvailable(session, existing);
             if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
             checkMcpViewSwitch();
+            if (existing.scene.revision !== revision) throw new Error('The project changed while reloading. Retry if you still want to discard those edits.');
             existing.scene.load(replacement.scene.snapshot());
             existing.savedRevision = existing.scene.revision;
           }
@@ -1349,7 +1351,9 @@ function writeStructure(scene, path, format, overwrite, { preserveOrigin = true 
   return withFileProgress(preserveOrigin ? '正在保存项目' : '正在导出结构', async report => {
     const filename = path ? fileInfo(path).filename : `${safeFilename(scene.name)}.${format}`;
     await report(filename, '编码并写入文件');
-    if (!preserveOrigin && !scene.blocks.size && !scene.bedrockEntities) throw new Error('Place blocks in the scene before exporting.');
+    if (!preserveOrigin && !scene.blocks.size && !scene.bedrockEntities && !scene.javaEntities?.length) {
+      throw new Error('Place blocks in the scene before exporting.');
+    }
     const revision = scene.revision;
     const snapshot = scene.snapshot();
     const saved = await saveStructureFile(snapshot, path, format, overwrite, { preserveOrigin });

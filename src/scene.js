@@ -127,7 +127,7 @@ export class BuildScene {
     for (const listener of this.listeners) listener(change);
   }
 
-  load({ version, name, dataVersion, blocks, bedrockEntities }) {
+  load({ version, name, dataVersion, blocks, bedrockEntities, javaEntities }) {
     if (version !== 1 || !Array.isArray(blocks)) throw new Error('项目格式不受支持。');
     const metadata = projectMetadata(name, dataVersion);
     const loaded = new Map();
@@ -138,6 +138,7 @@ export class BuildScene {
     }
     this.blocks = loaded;
     this.bedrockEntities = bedrockEntities;
+    this.javaEntities = javaEntities;
     Object.assign(this, metadata);
     this.selection = new Set();
     this.history = [];
@@ -148,7 +149,8 @@ export class BuildScene {
 
   snapshot() {
     return { version: 1, name: this.name, dataVersion: this.dataVersion, blocks: [...this.blocks.values()],
-      ...(this.bedrockEntities && { bedrockEntities: this.bedrockEntities }) };
+      ...(this.bedrockEntities && { bedrockEntities: this.bedrockEntities }),
+      ...(this.javaEntities?.length && { javaEntities: this.javaEntities }) };
   }
 
   get bounds() { return boundsOf(this.blocks.values()); }

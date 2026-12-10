@@ -193,10 +193,12 @@ fn normalize_layers(
     Ok(waterlogged)
 }
 
+type DecodedMetadata = (Option<String>, Option<i32>, Option<WorldEntities>);
+
 pub(super) fn decode(
     data: &[u8],
     blocks: &mut HashMap<[i32; 3], PlacedBlock>,
-) -> Result<(Option<String>, Option<i32>, Option<WorldEntities>), String> {
+) -> Result<DecodedMetadata, String> {
     let mut root = read_root(data)?;
     let version = match root.get("format_version") {
         Some(NbtValue::Int(version @ (1 | 2))) => *version,

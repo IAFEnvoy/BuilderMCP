@@ -93,6 +93,7 @@ pub fn run() {
             documents::save_replay_file,
             mcp::mcp_ready,
             mcp::configure_mcp,
+            mcp::mcp_request_start,
             mcp::mcp_reply
         ])
         .run(tauri::generate_context!())
