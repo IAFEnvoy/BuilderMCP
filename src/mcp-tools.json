@@ -15,7 +15,7 @@
   },
   "tools": [
     {
-      "name": "get_scene", "description": "Read your claimed project, or the active editor tab if you have no claim. Returns open project IDs, MCP ownership, unsaved status, version, bounds, selection, camera and resource packs.",
+      "name": "get_scene", "description": "Read your claimed project, or the active editor tab if you have no claim. Returns open project IDs, MCP ownership, unsaved status, version, per-file edit bounds, selection, camera and resource packs.",
       "annotations": { "readOnlyHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "additionalProperties": false }
     },
@@ -42,16 +42,18 @@
       } }
     },
     {
-      "name": "open_project", "description": "Open a structure and claim its tab for this session. For paths, open multiple tabs and claim the first successful one. A file controlled by another MCP session is unavailable. Supports .nbt, .litematic and desktop .mcstructure.",
+      "name": "open_project", "description": "Open a structure and claim it for this session. Pass paths with side_by_side:true to open at least two structures in one editable workspace. Use append:true to add path or paths to the side by side workspace already claimed by this session. Each file keeps its imported edit bounds, and the workspace claim controls all source files. A file controlled by another MCP session is unavailable. Supports .nbt, .litematic and desktop .mcstructure.",
       "annotations": { "destructiveHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "oneOf": [{ "required": ["path"] }, { "required": ["paths"] }], "additionalProperties": false, "properties": {
         "path": { "type": "string", "minLength": 1, "description": "Absolute file path on the machine running Builder MCP." },
-        "paths": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string", "minLength": 1 }, "description": "Absolute structure paths to open in tabs. The first successful file becomes active." },
+        "paths": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string", "minLength": 1 }, "description": "Absolute structure paths to open in tabs. The first file becomes active unless side_by_side or append is true. At least two total files must be in the workspace." },
+        "side_by_side": { "type": "boolean", "default": false, "description": "When true, arrange the successfully opened paths side by side and claim the combined workspace." },
+        "append": { "type": "boolean", "default": false, "description": "When true, add path or paths to the side by side workspace already claimed by this session. Returns appended source projects and per-file errors. Existing members are skipped. Omit discard_unsaved or set it to false." },
         "discard_unsaved": { "$ref": "#/$defs/discard", "description": "Applies when replacing the active project in single-path mode. Set true to reload its file from disk if the path is already active." }
       } }
     },
     {
-      "name": "save_project", "description": "Save the active project as .nbt, .litematic or Bedrock .mcstructure without showing a file picker. With no path, update the active file when its format matches, or create a file in the app's exports directory. Returns the saved path, format, byte size and block count.",
+      "name": "save_project", "description": "Save the active project as .nbt, .litematic or Bedrock .mcstructure without showing a file picker. For a side by side workspace, omit path and format to save every modified source file. Returns saved file details and any per-file errors.",
       "annotations": { "destructiveHint": true, "openWorldHint": false },
       "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
         "path": { "type": "string", "minLength": 1, "description": "Absolute destination path on the machine running Builder MCP. Its extension selects the default format." },

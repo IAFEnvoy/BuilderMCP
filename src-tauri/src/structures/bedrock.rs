@@ -193,7 +193,12 @@ fn normalize_layers(
     Ok(waterlogged)
 }
 
-type DecodedMetadata = (Option<String>, Option<i32>, Option<WorldEntities>);
+type DecodedMetadata = (
+    Option<String>,
+    Option<i32>,
+    Option<WorldEntities>,
+    Option<super::EditBounds>,
+);
 
 pub(super) fn decode(
     data: &[u8],
@@ -316,7 +321,47 @@ pub(super) fn decode(
             )));
         }
     }
-    Ok((name, java_version, entities))
+    Ok((
+        name,
+        java_version,
+        entities,
+        super::EditBounds::from_size(origin, size)?,
+    ))
+}
+
+fn restore_block_padding(
+    structure: &mut NbtMap,
+    compact_size: [i32; 3],
+    size: [i32; 3],
+    offset: [i32; 3],
+) -> Result<(), String> {
+    if compact_size == size {
+        return Ok(());
+    }
+    if (0..3).any(|axis| offset[axis] < 0 || offset[axis] + compact_size[axis] > size[axis]) {
+        return Err(INVALID.into());
+    }
+    let Some(NbtValue::List(layers)) = structure.get_mut("block_indices") else {
+        return Err(INVALID.into());
+    };
+    let depth = compact_size[2] as usize;
+    let volume = size.into_iter().product::<i32>() as usize;
+    for layer in layers {
+        let NbtValue::List(indices) = layer else {
+            return Err(INVALID.into());
+        };
+        let mut padded = vec![NbtValue::Int(-1); volume];
+        for x in 0..compact_size[0] {
+            for y in 0..compact_size[1] {
+                let from = block_index([x, y, 0], compact_size);
+                let to = block_index([x + offset[0], y + offset[1], offset[2]], size);
+                padded[to..to + depth]
+                    .clone_from_slice(indices.get(from..from + depth).ok_or(INVALID)?);
+            }
+        }
+        *indices = padded;
+    }
+    Ok(())
 }
 
 pub(super) fn encode(
@@ -330,10 +375,15 @@ pub(super) fn encode(
         return Err("基岩版结构的包围盒超过 200 万格。".into());
     }
     let region = build_region(blocks, min, [0; 3], size)?;
+    let offset = region
+        .get_tight_bounds()
+        .map_or([0; 3], |bounds| bounds.min.into());
     let mut schematic = UniversalSchematic::new(project.name.clone());
     schematic.add_region(region);
     let data = to_mcstructure(&schematic).map_err(|error| error.to_string())?;
     let mut root = read_root(&data)?;
+    let compact_size = root.get("size").and_then(nbt_position).ok_or(INVALID)?;
+    root.insert("size".into(), nbt_vector(size));
     let mut metadata = builder_metadata(blocks);
     metadata.insert("Name".into(), NbtValue::String(project.name.clone()));
     metadata.insert(
@@ -344,6 +394,8 @@ pub(super) fn encode(
     root.insert("structure_world_origin".into(), nbt_vector(origin));
 
     let structure = compound_mut(&mut root, "structure")?;
+    // Nucleation emits compact layers. Restore the declared grid before adding position data.
+    restore_block_padding(structure, compact_size, size, offset)?;
     if let Some(entities) = &project.bedrock_entities {
         structure.insert("entities".into(), entities.encode(min, origin)?);
     }
@@ -510,10 +562,9 @@ mod tests {
         })).unwrap();
         let format = StructureFormat::Mcstructure;
         let data = super::super::encode(&expected, format, true).unwrap();
-        assert_eq!(
-            super::super::decode(&data, format, "fallback").unwrap(),
-            expected
-        );
+        let mut decoded = super::super::decode(&data, format, "fallback").unwrap();
+        assert_eq!(decoded.edit_bounds.take().unwrap().min, [-2, 3, 4]);
+        assert_eq!(decoded, expected);
         let root = read_root(&data).unwrap();
         assert_eq!(
             root.get("format_version").and_then(NbtValue::as_i32),

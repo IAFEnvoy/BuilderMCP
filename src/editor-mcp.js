@@ -19,7 +19,7 @@ function page(items, offset = 0, limit = 50, maximum = 1000) {
 }
 
 export function editorMcp(activeScene, editor) {
-  const edition = project => editor.edition?.(project) ?? 'java';
+  const edition = (project, pos) => editor.edition?.(project, pos) ?? 'java';
   const blockAt = (scene, pos) => {
     const block = scene.blocks.get(cellKey(point(pos)));
     if (!block) throw new Error('No block exists at the requested position.');
@@ -28,6 +28,7 @@ export function editorMcp(activeScene, editor) {
   const handlers = {
     get_scene: (_, scene, { project, session }) => ({
       ...editor.projectInfo(project), blockLimit: scene.blockLimit, language: editor.catalog().locale, bounds: scene.bounds,
+      editBounds: scene.editRegions ?? (scene.editBoxes ?? []).map(bounds => ({ bounds })),
       selection: { count: scene.selection.size, bounds: boundsOf(scene.selected) },
       camera: editor.cameraInfo(project), resourcePacks: editor.packs(), openProjects: editor.openProjects(),
       ...(session && { session: { id: session.id, projectId: session.project?.id ?? null } }),
@@ -58,21 +59,22 @@ export function editorMcp(activeScene, editor) {
     get_block_entity: ({ pos, include_raw = false }, scene, { project }) => {
       if (typeof include_raw !== 'boolean') throw new Error('include_raw must be a boolean.');
       const block = blockAt(scene, pos);
-      const currentEdition = edition(project);
-      const data = { pos: block.pos, state: block.state, edition: currentEdition, dataVersion: scene.dataVersion,
-        blockEntity: (currentEdition === 'java' ? readStructuredEntity(block, scene.dataVersion) : block.blockEntity) ?? null };
-      if (include_raw) data.rawNbt = effectiveNbt(block, scene.dataVersion, data.edition);
+      const currentEdition = edition(project, pos);
+      const dataVersion = scene.dataVersionAt(pos);
+      const data = { pos: block.pos, state: block.state, edition: currentEdition, dataVersion,
+        blockEntity: (currentEdition === 'java' ? readStructuredEntity(block, dataVersion) : block.blockEntity) ?? null };
+      if (include_raw) data.rawNbt = effectiveNbt(block, dataVersion, currentEdition);
       return data;
     },
     set_block_entity: ({ pos, data }, scene, { project }) => {
       const block = blockAt(scene, pos);
-      if (edition(project) !== 'java' || !Object.keys(blockEntitySchema(block.state, scene.dataVersion)?.properties ?? {}).length) {
+      if (edition(project, block.pos) !== 'java' || !Object.keys(blockEntitySchema(block.state, scene.dataVersionAt(block.pos))?.properties ?? {}).length) {
         throw new Error('This block has no editable block entity fields in the active edition.');
       }
       if (data === undefined) throw new Error('Provide data or null.');
       return { changes: scene.setBlocks([{ pos: block.pos, state: block.state, blockEntity: data }]) };
     },
-    set_raw_block_entity_nbt: ({ pos, nbt }, scene, { project }) => ({ changes: scene.setRawBlockNbt(pos, nbt, edition(project)) }),
+    set_raw_block_entity_nbt: ({ pos, nbt }, scene, { project }) => ({ changes: scene.setRawBlockNbt(pos, nbt, edition(project, pos)) }),
     search_palette: ({ query = '', mod_id, offset, limit }) => {
       if (typeof query !== 'string' || query.length > 256) throw new Error('query must be a string of at most 256 characters.');
       if (mod_id !== undefined && (typeof mod_id !== 'string' || !/^[a-z0-9_.-]+$/.test(mod_id))) {
@@ -84,7 +86,7 @@ export function editorMcp(activeScene, editor) {
     search_palette_by_color: args => searchBlockColors(editor.catalog(), args),
     set_blocks: ({ blocks }, scene, { project }) => {
       if (!Array.isArray(blocks) || blocks.length > 20_000) throw new Error('Provide a blocks array with up to 20,000 entries.');
-      if (edition(project) !== 'java' && blocks.some(block => block?.blockEntity != null)) {
+      if (blocks.some(block => block?.blockEntity != null && edition(project, point(block.pos)) !== 'java')) {
         throw new Error('Structured block entity data applies to Java projects.');
       }
       const catalog = editor.catalog();

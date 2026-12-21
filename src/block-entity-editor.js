@@ -123,13 +123,13 @@ export function bindBlockEntityEditor({ context, status, errorMessage }) {
   }
 
   function render(block) {
-    const { scene, edition } = context();
+    const { scene, edition } = context(block);
     const previous = selected;
     if (selected?.scene === scene && selected?.block === block && selected.edition === edition) return;
     selected = { scene, block, edition };
     panel.hidden = !block;
     const kind = block && edition === 'java' && blockEntityKind(block.state.name);
-    const schema = block && edition === 'java' && blockEntitySchema(block.state, scene.dataVersion);
+    const schema = block && edition === 'java' && blockEntitySchema(block.state, scene.dataVersionAt(block.pos));
     if (schema && previous?.scene === scene && previous.edition === edition &&
       previous.block?.state.name === block.state.name && samePoint(previous.block.pos, block.pos) &&
       previous.block.blockEntity === block.blockEntity && previous.block.rawNbt === block.rawNbt) {
@@ -144,7 +144,7 @@ export function bindBlockEntityEditor({ context, status, errorMessage }) {
     fields.replaceChildren();
     showError(formError);
     if (schema) {
-      const binding = field(schema, readStructuredEntity(block, scene.dataVersion) ?? (kind === 'jigsaw' ? defaultJigsaw(block.state) : {}));
+      const binding = field(schema, readStructuredEntity(block, scene.dataVersionAt(block.pos)) ?? (kind === 'jigsaw' ? defaultJigsaw(block.state) : {}));
       fields.append(binding.element);
       readFields = () => {
         const values = binding.read();
@@ -168,7 +168,7 @@ export function bindBlockEntityEditor({ context, status, errorMessage }) {
     showError(rawError);
     byId('block-entity-raw-target').textContent = `${block.state.name} · [${block.pos.join(', ')}] · ${edition === 'java' ? 'Java' : 'Bedrock'}`;
     try {
-      const tags = effectiveNbt(block, scene.dataVersion, edition);
+      const tags = effectiveNbt(block, scene.dataVersionAt(block.pos), edition);
       source.value = JSON.stringify(tags ?? { id: { type: 'string', value: '' } }, null, 2);
       raw.showModal();
     } catch (error) { showError(formError, error); }

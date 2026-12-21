@@ -24,7 +24,9 @@ import { DEFAULT_LOCALE, ENGLISH_LOCALE, LOCALE_KEY, localeName, normalizeLocale
 import { McpSessions } from './mcp-sessions.js';
 import { dataVersionFor, minecraftVersionFor, MINECRAFT_RELEASES } from './minecraft-versions.js';
 import { ModelPreview } from './model-preview.js';
+import { editGroup, restoreGroups } from './pack-groups.js';
 import { BlockCatalog, loadArchive } from './resource-pack.js';
+import { WorkspaceScene } from './workspace-scene.js';
 import { BuildScene, boundsOf, cellKey, DEFAULT_BLOCK_LIMIT, emptyProject, MAX_COORDINATE, samePoint } from './scene.js';
 import { DEFAULT_CAMERA_PRESET, drawCompass, Viewport } from './viewport.js';
 
@@ -113,6 +115,13 @@ let focusPreset = DEFAULT_CAMERA_PRESET;
 let paletteLimit = PALETTE_PAGE_SIZE;
 let paletteCatalog;
 let packs = new Map();
+const packSources = new Map();
+const groupKey = 'builder-mcp.pack-groups.v1';
+let groupState = restoreGroups(null, []);
+const groupSelect = byId('pack-group');
+const groupForm = byId('pack-group-form');
+const groupName = byId('pack-group-name');
+const currentGroup = () => groupState.groups[groupState.active];
 let packBusy = false;
 let packQueue = Promise.resolve();
 let projectBusy = false;
@@ -174,7 +183,7 @@ function onClick(id, action) {
 }
 
 function isProjectDirty(project = activeProject) {
-  return project.scene.revision !== project.savedRevision;
+  return project.sources ? project.sources.some(isProjectDirty) : project.scene.revision !== project.savedRevision;
 }
 
 function toggleTool(next) {
@@ -518,9 +527,12 @@ selectionStateFields.addEventListener('keydown', event => {
   }
 });
 
-const projectEdition = (project = activeProject) => project.file?.format === 'mcstructure' ? 'bedrock' : 'java';
+function projectEdition(project = activeProject, pos) {
+  const source = pos && project.scene.sourceAt?.(pos);
+  return (source ?? project.sources?.[0] ?? project).file?.format === 'mcstructure' ? 'bedrock' : 'java';
+}
 const blockEntityEditor = bindBlockEntityEditor({
-  context: () => ({ scene: build, catalog, edition: projectEdition() }),
+  context: block => ({ scene: build, catalog, edition: projectEdition(activeProject, block?.pos) }),
   status, errorMessage,
 });
 
@@ -538,9 +550,14 @@ function updateScene(change = {}) {
     byId('redo').disabled = !build.future.length;
     byId('scene-count').textContent = build.blocks.size.toLocaleString();
     updateSceneLimit();
-    byId('scene-bounds').textContent = build.bounds?.size.join(' × ') ?? '—';
+    byId('scene-bounds').textContent = build.frameBounds?.size.join(' × ') ?? '—';
     byId('minecraft-version').textContent = minecraftVersionFor(build.dataVersion) ?? '未知版本';
-    byId('edition').textContent = activeProject.file?.format === 'mcstructure' ? 'Minecraft Bedrock' : 'Minecraft Java';
+    const editions = new Set((activeProject.sources ?? [activeProject]).map(project => projectEdition(project)));
+    byId('edition').textContent = editions.size > 1 ? 'Minecraft Java / Bedrock'
+      : projectEdition() === 'bedrock' ? 'Minecraft Bedrock' : 'Minecraft Java';
+    byId('project-save').querySelector('span').textContent = activeProject.sources ? '保存全部修改' : '保存';
+    byId('project-settings').disabled = byId('scene-settings').disabled = Boolean(activeProject.sources);
+    for (const button of byId('export-menu').querySelectorAll('[data-format]')) button.disabled = Boolean(activeProject.sources);
     byId('jigsaw-test-result').hidden = !activeProject.jigsawTest;
     byId('select-all').disabled = !build.blocks.size;
     byId('export-image').disabled = !viewport || !build.blocks.size;
@@ -594,11 +611,18 @@ function hover(hit) {
   const placing = tool === 'place' || tool === 'paste';
   const region = tool === 'box' || tool === 'fill';
   const pos = placing ? hit?.place : region ? hit?.cell ?? hit?.place : hit?.cell;
-  byId('cursor-position').textContent = pos ? `X ${pos[0]}   Y ${pos[1]}   Z ${pos[2]}` : 'X —   Y —   Z —';
+  const source = pos && build.sourceAt?.(pos);
+  const cursorPosition = byId('cursor-position');
+  cursorPosition.title = source?.file.path ?? '';
+  cursorPosition.textContent = pos
+    ? `X ${pos[0]}   Y ${pos[1]}   Z ${pos[2]}${source ? ` · ${fileInfo(source.file.path).filename}` : ''}`
+    : 'X —   Y —   Z —';
   if (tool === 'paste' && pos) {
     const size = build.clipboardSize;
     const end = pos.map((n, axis) => n + size[axis] - 1);
-    const fits = [pos, end].every(corner => corner.every(n => Math.abs(n) <= MAX_COORDINATE));
+    let fits = [pos, end].every(corner => corner.every(n => Math.abs(n) <= MAX_COORDINATE));
+    try { if (fits) build.assertEditBox(pos, end); }
+    catch { fits = false; }
     viewport.setHover(pos, end, fits ? '#a5e191' : '#ef938b');
     return;
   }
@@ -662,7 +686,9 @@ function clickScene(hit, event) {
         const count = build.selectBox(firstCorner, pos);
         status(`已选中 ${count.toLocaleString()} 个方块`);
       } else {
-        const count = build.fillBox(firstCorner, pos, brush, false, blockEntity);
+        const start = firstCorner;
+        firstCorner = null;
+        const count = build.fillBox(start, pos, brush, false, blockEntity);
         status(`填充更新了 ${count.toLocaleString()} 个方块`);
       }
       firstCorner = null;
@@ -978,7 +1004,7 @@ async function guardWindowClose() {
       await projectAction(async () => {
         const checked = new Map();
         for (const project of projectTabs) {
-          if (!await confirmProjectClose('关闭窗口', project)) return;
+          if (!project.sources && !await confirmProjectClose('关闭窗口', project)) return;
           checked.set(project, project.scene.revision);
         }
         if (projectTabs.some(project => checked.get(project) !== project.scene.revision)) {
@@ -998,12 +1024,14 @@ function projectInfo(project = activeProject) {
     dataVersion: scene.dataVersion, blockCount: scene.blocks.size,
     path: file?.path ?? null, format: file?.format ?? null, dirty: isProjectDirty(project),
     mcpOwner: owner ? { id: owner.id, name: owner.name } : null,
+    ...(project.sources && { sourceProjectIds: project.sources.map(source => source.id) }),
   };
 }
 
-function createProjectTab(project, file = null, placeholder = false) {
-  const scene = new BuildScene(project, projectClipboard, appSettings.blockLimit);
-  const tab = { id: crypto.randomUUID(), scene, file, placeholder, savedRevision: scene.revision };
+function createProjectTab(project, file = null, placeholder = false, sources = null) {
+  const scene = sources ? new WorkspaceScene(sources, projectClipboard, appSettings.blockLimit)
+    : new BuildScene(project, projectClipboard, appSettings.blockLimit);
+  const tab = { id: crypto.randomUUID(), scene, file, placeholder, sources, savedRevision: scene.revision };
   scene.onChange(({ changes, reset, side }) => {
     if (tab === activeProject || !tab.controls) return;
     if (reset) tab.recording = tab.lastRecording = null;
@@ -1026,13 +1054,13 @@ function findOpenProject(path, projects = projectTabs) {
 function updateProjectTab(project) {
   const { name, path, dirty, mcpOwner } = projectInfo(project);
   const { item, select, label, dot, takeover, close } = project.controls;
-  const title = path ? fileInfo(path).filename : name;
+  const title = project.sources ? `${name} (${project.sources.length})` : path ? fileInfo(path).filename : name;
   label.textContent = title;
   takeover.hidden = !mcpOwner;
   item.toggleAttribute('data-mcp-owned', Boolean(mcpOwner));
   takeover.title = mcpOwner ? `MCP 接管 · ${mcpOwner.name} (${mcpOwner.id.slice(0, 8)})` : '';
   takeover.setAttribute('aria-label', takeover.title);
-  select.title = [name, path, takeover.title].filter(Boolean).join('\n');
+  select.title = [name, path, takeover.title, ...(project.sources?.map(source => source.file.path) ?? [])].filter(Boolean).join('\n');
   dot.hidden = !dirty;
   close.setAttribute('aria-label', `关闭 ${title}`);
 }
@@ -1053,7 +1081,7 @@ function createProjectTabControls(project) {
   const takeover = document.createElement('span');
   takeover.className = 'project-tab-mcp';
   takeover.textContent = 'MCP';
-  select.append(icon('file-box'), label, dot, takeover);
+  select.append(icon(project.sources ? 'boxes' : 'file-box'), label, dot, takeover);
   const close = document.createElement('button');
   close.className = 'icon-button small project-tab-close';
   close.title = '关闭项目';
@@ -1137,6 +1165,7 @@ function renderJigsawTestResult(result) {
 }
 
 function currentJigsawTemplate(project, connector) {
+  if (project.sources) return null;
   if (projectEdition(project) !== 'java') return null;
   const { scene } = project;
   const bounds = scene.bounds;
@@ -1223,6 +1252,7 @@ function replacePlaceholder() {
 
 function appendProject(project, replaced = replacePlaceholder() ? activeProject : null) {
   if (replaced) {
+    closeWorkspaceUsing(replaced);
     mcpSessions.release(mcpSessions.owner(replaced));
     projectTabs.splice(projectTabs.indexOf(replaced), 1, project);
   }
@@ -1232,7 +1262,9 @@ function appendProject(project, replaced = replacePlaceholder() ? activeProject 
 
 function closeProjectTab(project) {
   return projectAction(async () => {
+    if (project.sources) return closeWorkspace(project);
     if (!await confirmProjectClose('关闭项目', project)) return;
+    closeWorkspaceUsing(project);
     const index = projectTabs.indexOf(project);
     mcpSessions.release(mcpSessions.owner(project));
     projectTabs.splice(index, 1);
@@ -1241,6 +1273,73 @@ function closeProjectTab(project) {
       activateProject(projectTabs[Math.min(index, projectTabs.length - 1)]);
     } else renderProjectTabs();
   });
+}
+
+function closeWorkspace(project) {
+  mcpSessions.release(mcpSessions.owner(project));
+  project.scene.dispose();
+  projectTabs.splice(projectTabs.indexOf(project), 1);
+  if (project === activeProject) activateProject(project.sources[0], true);
+  else {
+    renderProjectTabs();
+    if (project.sources.includes(activeProject)) {
+      viewport?.updateEditOutlines();
+      viewport?.invalidate();
+      updateScene();
+    }
+  }
+}
+
+function closeWorkspaceUsing(source) {
+  const workspace = projectTabs.find(project => project.sources?.includes(source));
+  if (workspace) closeWorkspace(workspace);
+}
+
+function showWorkspacePicker() {
+  const dialog = byId('workspace-dialog');
+  const list = byId('workspace-files');
+  const candidates = projectTabs.filter(project => project.file && project.scene.editBounds);
+  const workspace = projectTabs.find(project => project.sources);
+  list.replaceChildren(...candidates.map(project => {
+    const row = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = !workspace || workspace.sources.includes(project);
+    checkbox.value = project.id;
+    const name = document.createElement('span');
+    name.textContent = fileInfo(project.file.path).filename;
+    name.title = project.file.path;
+    const details = document.createElement('small');
+    details.textContent = `${projectEdition(project) === 'java' ? 'Java' : 'Bedrock'} · ${project.scene.editBounds.size.join(' × ')}`;
+    row.append(checkbox, name, details);
+    return row;
+  }));
+  byId('workspace-error').hidden = true;
+  byId('workspace-empty').hidden = candidates.length >= 2;
+  byId('workspace-open').disabled = candidates.length < 2;
+  dialog.showModal();
+}
+
+function openWorkspace(sources, session) {
+  if (sources.length < 2) throw new Error('请选择至少两个已导入的结构文件。');
+  if (sources.some(project => !project.scene.editBounds)) throw new Error('每个源文件都需要有效的导入边界。');
+  const previous = projectTabs.find(project => project.sources);
+  if (session) {
+    if (previous) mcpSessions.checkAvailable(session, previous);
+    for (const source of sources) mcpSessions.checkAvailable(session, source);
+  }
+  let workspace;
+  if (previous?.sources.length === sources.length && previous.sources.every((source, index) => source === sources[index])) {
+    workspace = previous;
+    activateProject(workspace, true);
+  } else {
+    workspace = createProjectTab(null, null, false, sources);
+    if (previous) closeWorkspace(previous);
+    appendProject(workspace);
+  }
+  if (session) mcpSessions.claim(session, workspace);
+  status(`已并排打开 ${sources.length} 个结构文件`);
+  return workspace;
 }
 
 function newProjectDataVersion() {
@@ -1265,7 +1364,7 @@ async function readProjectTab(path, report, position = '') {
   return createProjectTab(file.project, { path: file.path, format: file.format });
 }
 
-function openProjectTabs(sources, { session, reload = false } = {}) {
+function openProjectTabs(sources, { session, reload = false, sideBySide = false, appendWorkspace } = {}) {
   return withFileProgress('正在打开项目', async report => {
     const opened = new Set();
     const added = [];
@@ -1284,6 +1383,7 @@ function openProjectTabs(sources, { session, reload = false } = {}) {
             if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
             checkMcpViewSwitch();
             if (existing.scene.revision !== revision) throw new Error('The project changed while reloading. Retry if you still want to discard those edits.');
+            closeWorkspaceUsing(existing);
             existing.scene.load(replacement.scene.snapshot());
             existing.savedRevision = existing.scene.revision;
           }
@@ -1298,6 +1398,12 @@ function openProjectTabs(sources, { session, reload = false } = {}) {
         failed.push({ file: requestedPath, error: errorMessage(error) });
       }
     }
+    if (appendWorkspace) {
+      return appendToMcpWorkspace(appendWorkspace, session, [...opened], added, failed);
+    }
+
+    let workspace;
+    let workspaceError;
     if (opened.size) {
       const first = opened.values().next().value;
       if (first !== activeProject) {
@@ -1306,17 +1412,68 @@ function openProjectTabs(sources, { session, reload = false } = {}) {
       if (session) {
         if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
         mcpSessions.checkAvailable(session, first);
-        checkMcpViewSwitch(first);
+        checkMcpViewSwitch(sideBySide ? undefined : first);
       }
       if (replacePlaceholder()) projectTabs.pop();
-      for (const project of added) projectTabs.push(project);
-      if (first === activeProject) renderProjectTabs();
-      else activateProject(first);
-      if (session) mcpSessions.claim(session, first);
-      status(`已打开 ${opened.size} 个项目${failed.length ? ` · ${failed.length} 个失败` : ''}`);
+      projectTabs.push(...added);
+      if (sideBySide && opened.size >= 2) {
+        try { workspace = openWorkspace([...opened], session); }
+        catch (error) { workspaceError = errorMessage(error); }
+      }
+      if (!workspace) {
+        if (first === activeProject) renderProjectTabs();
+        else activateProject(first);
+        if (session) mcpSessions.claim(session, first);
+        status(`已打开 ${opened.size} 个项目${failed.length ? ` · ${failed.length} 个失败` : ''}`);
+      }
     }
-    return { projects: [...opened].map(projectInfo), failed, active: projectInfo() };
+    const result = { projects: [...opened].map(projectInfo), failed, active: projectInfo() };
+    if (!sideBySide) return result;
+    return workspace ? { ...result, workspace: result.active } : {
+      ...result, workspace: null,
+      workspaceError: workspaceError ?? 'At least two distinct structure files must open successfully for side_by_side.',
+    };
   });
+}
+
+function appendToMcpWorkspace(workspace, session, opened, added, failed) {
+  if (mcpAccess !== 'read_write') throw new Error('The editor is no longer in read/write mode.');
+  if (session.project !== workspace || !projectTabs.includes(workspace)) {
+    throw new Error('The side by side workspace claim changed while appending files.');
+  }
+  mcpSessions.checkAvailable(session, workspace);
+  const additions = opened.filter(source => !workspace.sources.includes(source));
+  let appended = [];
+  let workspaceError;
+  if (additions.length) {
+    checkMcpViewSwitch(workspace);
+    if (projectReplayLocked(workspace)) throw new Error('Finish or stop the active replay before appending files.');
+    for (const source of additions) mcpSessions.checkAvailable(session, source);
+    let batch;
+    try {
+      batch = workspace.scene.appendSources(additions);
+    } catch (error) {
+      workspaceError = errorMessage(error);
+    }
+    if (batch) {
+      appended = batch.sources;
+      workspace.sources.push(...appended);
+      projectTabs.push(...added);
+      workspace.scene.notify({ layout: true, changes: batch.changes, side: 'after' });
+      if (workspace === activeProject) renderProjectTabs();
+      else activateProject(workspace, true);
+      frame();
+      status(`已追加 ${appended.length} 个结构文件`);
+    }
+  }
+  return {
+    projects: opened.filter(project => projectTabs.includes(project)).map(projectInfo),
+    appended: appended.map(projectInfo),
+    failed,
+    active: projectInfo(),
+    workspace: projectInfo(workspace),
+    ...(workspaceError && { workspaceError }),
+  };
 }
 
 function openEditorProjects(choose) {
@@ -1327,13 +1484,29 @@ function openEditorProjects(choose) {
   });
 }
 
-function openMcpProject({ path, paths, discard_unsaved }, session) {
+function openMcpProject({ path, paths, discard_unsaved, side_by_side = false, append = false }, session) {
   return projectAction(async () => {
+    if (typeof side_by_side !== 'boolean') throw new Error('side_by_side must be a boolean.');
+    if (typeof append !== 'boolean') throw new Error('append must be a boolean.');
+    if (append && !session?.project?.sources) {
+      throw new Error('append requires this MCP session to own an open side by side workspace.');
+    }
+    if (append && discard_unsaved !== undefined && discard_unsaved !== false) {
+      throw new Error('Omit discard_unsaved or set it to false when appending to a side by side workspace.');
+    }
     if (paths !== undefined) {
       if (path !== undefined || !Array.isArray(paths) || !paths.length || paths.length > 32 ||
         paths.some(file => typeof file !== 'string' || !file.trim())) throw new Error('Provide 1–32 file paths in paths, or one path.');
-      return openProjectTabs(paths, { session });
+      if (side_by_side && !append && paths.length < 2) throw new Error('side_by_side requires at least two paths.');
+      return openProjectTabs(paths, {
+        session, sideBySide: side_by_side, appendWorkspace: append ? session.project : undefined,
+      });
     }
+    if (append) {
+      structureFileInfo(path);
+      return openProjectTabs([path], { session, appendWorkspace: session.project });
+    }
+    if (side_by_side) throw new Error('side_by_side requires paths with at least two structure files.');
     structureFileInfo(path);
     if (discard_unsaved !== undefined && typeof discard_unsaved !== 'boolean') throw new Error('discard_unsaved must be a boolean.');
     const { projects, failed } = await openProjectTabs([path], { session, reload: discard_unsaved });
@@ -1371,6 +1544,7 @@ async function writeProject(project, path, format, overwrite) {
   project.savedRevision = revision;
   if (project === activeProject) updateScene();
   else updateProjectTab(project);
+  for (const tab of projectTabs) if (tab.sources?.includes(project)) updateProjectTab(tab);
   renderMcpSessions();
   toast('已保存 .' + saved.format);
   return { ...saved, blockCount };
@@ -1392,12 +1566,45 @@ async function saveCurrentProject(asFormat, project = activeProject) {
   return writeProject(project, path, format, true);
 }
 
+async function saveWorkspaceProjects(sources) {
+  const savedProjects = [];
+  const failed = [];
+  for (const source of sources.filter(isProjectDirty)) {
+    const { path, format } = source.file;
+    try {
+      const saved = await writeProject(source, path, format, true);
+      savedProjects.push({ projectId: source.id, ...saved });
+    } catch (error) {
+      failed.push({ projectId: source.id, path, error: errorMessage(error) });
+    }
+  }
+  return { savedProjects, failed };
+}
+
 function saveProject(asFormat) {
-  return projectAction(() => saveCurrentProject(asFormat));
+  return projectAction(async () => {
+    const { sources } = activeProject;
+    if (!sources) return saveCurrentProject(asFormat);
+    headerMenus.close();
+    if (asFormat) throw new Error('请切换到源文件标签页导出结构。');
+    const { savedProjects, failed } = await saveWorkspaceProjects(sources);
+    const saved = savedProjects.length;
+    if (failed.length) {
+      const details = failed.map(({ path, error }) => `${fileInfo(path).filename} · ${error}`).join('\n');
+      throw new Error(`已保存 ${saved} 个文件，${failed.length} 个失败。\n${details}`);
+    }
+    toast(saved ? `已保存 ${saved} 个文件` : '所有文件已保存');
+  });
 }
 
 function saveMcpProject({ path, format, overwrite }, project) {
-  return projectAction(() => {
+  return projectAction(async () => {
+    if (project.sources) {
+      if (path !== undefined || format !== undefined) throw new Error('Save a side by side workspace to its source files without path or format.');
+      if (overwrite !== undefined && typeof overwrite !== 'boolean') throw new Error('overwrite must be a boolean.');
+      if (overwrite === false) throw new Error('Saving a side by side workspace updates its source files. Omit overwrite or set it to true.');
+      return saveWorkspaceProjects(project.sources);
+    }
     const { file } = project;
     const explicitFile = path === undefined ? null : structureFileInfo(path);
     if (format !== undefined && !STRUCTURE_FORMATS.includes(format)) throw new Error(`Choose a format from ${STRUCTURE_FORMATS.join(', ')}.`);
@@ -1516,7 +1723,59 @@ const packSorter = Sortable.create(packList, {
 });
 packMotion.addEventListener('change', ({ matches }) => packSorter.option('animation', matches ? 0 : 160));
 
+function saveGroups(next) {
+  localStorage.setItem(groupKey, JSON.stringify(next));
+  groupState = next;
+}
+
+function saveGroupOrder(ids) {
+  const next = structuredClone(groupState);
+  next.groups[next.active].ids = ids;
+  saveGroups(next);
+}
+
+async function activateGroup(next) {
+  saveGroups(next);
+  groupForm.hidden = true;
+  const selected = new Map(currentGroup().ids.map(id => [id, packs.get(id) ?? { ...packSources.get(id) }]));
+  let completed = 0;
+  for (const pack of selected.values()) {
+    if (!pack.data) await loadPack(pack, selected.size, completed);
+    completed++;
+  }
+  packs = selected;
+  updateCatalog();
+  const failed = [...packs.values()].filter(pack => pack.error).length;
+  status(`资源组：${currentGroup().name}${failed ? ` · ${failed} 个资源包未能加载` : ''}`);
+}
+
+groupSelect.addEventListener('change', () => {
+  const index = groupSelect.selectedIndex;
+  void packAction(() => activateGroup(editGroup(groupState, 'switch', index)));
+});
+for (const button of document.querySelectorAll('[data-group]')) {
+  button.addEventListener('click', () => {
+    const action = button.dataset.group;
+    if (action === 'delete') return packAction(() => activateGroup(editGroup(groupState, action)));
+    groupForm.hidden = false;
+    groupForm.dataset.action = action;
+    groupName.value = action === 'rename' ? currentGroup().name : '';
+    groupForm.querySelector('[type=submit]').textContent = button.textContent;
+    groupName.focus();
+    groupName.select();
+  });
+}
+groupForm.addEventListener('submit', event => {
+  event.preventDefault();
+  void packAction(() => activateGroup(editGroup(groupState, groupForm.dataset.action, groupName.value)));
+});
+byId('pack-group-cancel').onclick = () => { groupForm.hidden = true; };
+byId('pack-dialog').addEventListener('close', () => { groupForm.hidden = true; });
+
 function updatePackControls() {
+  for (const control of document.querySelectorAll('.pack-groups :is(select, button, input)')) {
+    control.disabled = !desktop || packBusy || (control.dataset.group === 'delete' && (packs.size > 0 || groupState.groups.length === 1));
+  }
   const canSort = desktop && !packBusy && packs.size > 1;
   packSorter.option('disabled', !canSort);
   for (const button of packImportButtons) {
@@ -1527,6 +1786,9 @@ function updatePackControls() {
 }
 
 function renderPacks() {
+  groupSelect.replaceChildren(...groupState.groups.map(group => new Option(`${group.name} (${group.ids.length})`)));
+  groupSelect.selectedIndex = groupState.active;
+  byId('pack-group-caption').textContent = `资源包 · ${currentGroup().name}`;
   packList.replaceChildren();
   const listed = [...packs.values()];
   const active = listed.filter(pack => pack.data).length;
@@ -1601,7 +1863,12 @@ function renderPacks() {
     remove.setAttribute('aria-label', `移除 ${pack.name}`);
     remove.append(icon('trash-2'));
     remove.addEventListener('click', () => packAction(async () => {
-      await packsOnDisk.remove(pack.id);
+      const shared = groupState.groups.some((group, i) => i !== groupState.active && group.ids.includes(pack.id));
+      if (!shared) {
+        await packsOnDisk.remove(pack.id);
+        packSources.delete(pack.id);
+      }
+      saveGroupOrder([...packs.keys()].filter(id => id !== pack.id));
       packs.delete(pack.id);
       updateCatalog();
       status(`已移除 ${pack.name}`);
@@ -1700,7 +1967,7 @@ function savePackOrder(displayOrder, movedId) {
   return packAction(async () => {
     if (displayOrder.length !== packs.size || displayOrder.some(id => !packs.has(id))) return;
     const ids = [...displayOrder].reverse();
-    await packsOnDisk.setOrder(ids);
+    saveGroupOrder(ids);
     packs = new Map(ids.map(id => [id, packs.get(id)]));
     updateCatalog();
     status(`已调整 ${packs.get(movedId).name} 的加载顺序`);
@@ -1719,6 +1986,7 @@ function savePackOrder(displayOrder, movedId) {
 async function importPack(path, total, completed, name) {
   showPackProgress({ total, completed, name, stage: '添加资源包' });
   const pack = await packsOnDisk.import(path);
+  packSources.set(pack.id, { ...pack });
   packs.set(pack.id, pack);
   await loadPack(pack, total, completed);
   if (pack.error) throw new Error(pack.error);
@@ -1742,7 +2010,7 @@ async function importPacks(paths) {
   if (packs.size !== previousPackCount) {
     showPackProgress({ total, completed: total, stage: '更新方块库' });
     try {
-      await packsOnDisk.setOrder([...packs.keys()]);
+      saveGroupOrder([...packs.keys()]);
     } catch (error) {
       failures.push('保存资源包顺序失败。' + errorMessage(error));
     }
@@ -1776,16 +2044,10 @@ async function loadPacks() {
   if (!desktop) return;
   await packAction(async () => {
     showPackProgress({ stage: '查找资源包' });
-    for (const pack of await packsOnDisk.list()) packs.set(pack.id, pack);
-    renderPacks();
-    let completed = 0;
-    for (const pack of packs.values()) {
-      await loadPack(pack, packs.size, completed++);
-    }
-    if (packs.size) showPackProgress({ total: packs.size, completed, stage: '更新方块库' });
-    updateCatalog();
-    const failed = [...packs.values()].filter(pack => pack.error).length;
-    if (failed) status(`${failed} 个资源包未能加载`);
+    for (const pack of await packsOnDisk.list()) packSources.set(pack.id, pack);
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(groupKey)); } catch { /* recover from invalid JSON */ }
+    await activateGroup(restoreGroups(saved, [...packSources.keys()]));
   });
 }
 
@@ -1997,6 +2259,17 @@ byId('app-settings-form').addEventListener('submit', event => {
 
 onClick('project-new', () => projectAction(() => newProject()));
 onClick('project-open', () => openEditorProjects(chooseStructureFiles));
+onClick('project-workspace', showWorkspacePicker);
+byId('workspace-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const ids = new Set([...byId('workspace-files').querySelectorAll('input:checked')].map(input => input.value));
+  projectAction(() => openWorkspace(projectTabs.filter(project => ids.has(project.id))))
+    .then(() => byId('workspace-dialog').close()).catch(error => {
+      const message = byId('workspace-error');
+      message.textContent = errorMessage(error);
+      message.hidden = false;
+    });
+});
 onClick('open-jigsaw-test', bindJigsawTest({
   currentTemplate: () => currentJigsawTemplate(activeProject),
   showResult: result => projectAction(() => showJigsawResult(result)),

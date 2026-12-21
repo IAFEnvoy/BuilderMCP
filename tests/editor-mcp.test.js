@@ -131,3 +131,23 @@ test('MCP blocks edits and camera moves only for the project playing a replay', 
   assert.equal((await call('fill_box', box, { project: playing })).blockCount, 125);
   assert.deepEqual(await call('set_camera', camera, { project: playing }), { cameraChanges: 1 });
 });
+
+test('open_project forwards side_by_side for workspace activation', async () => {
+  let requested;
+  const session = { id: 'side-by-side-session' };
+  const call = editorMcp(() => new BuildScene(emptyProject()), {
+    access: () => 'read_write',
+    openProject: (args, currentSession) => {
+      requested = { args, currentSession };
+      return { workspace: { projectId: 'workspace' } };
+    },
+    status() {},
+  });
+
+  assert.deepEqual(await call('open_project', {
+    paths: ['west.nbt', 'east.nbt'], side_by_side: true,
+  }, { session }), { workspace: { projectId: 'workspace' } });
+  assert.deepEqual(requested, {
+    args: { paths: ['west.nbt', 'east.nbt'], side_by_side: true }, currentSession: session,
+  });
+});

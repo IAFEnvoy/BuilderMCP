@@ -1,6 +1,6 @@
 [package]
 name = "buildermcp"
-version = "0.4.1"
+version = "0.4.2"
 description = "Minecraft building editor with a local MCP server"
 edition = "2024"
 

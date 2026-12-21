@@ -35,3 +35,27 @@ test('one MCP session can control each project until it switches, releases or di
   sessions.claim(b, second);
   assert.equal(b.requiresClaim, false);
 });
+
+test('a side by side workspace claim owns every source project', () => {
+  const alpha = { id: 'alpha', name: 'Agent A' };
+  const beta = { id: 'beta', name: 'Agent B' };
+  const first = { id: 'first' };
+  const second = { id: 'second' };
+  const workspace = { id: 'workspace', sources: [first, second] };
+  const sessions = new McpSessions(() => {});
+  sessions.sync([alpha, beta]);
+  const a = sessions.get(alpha.id);
+  const b = sessions.get(beta.id);
+
+  sessions.claim(a, workspace);
+  assert.equal(sessions.owner(workspace), a);
+  assert.equal(sessions.owner(first), a);
+  assert.equal(sessions.owner(second), a);
+  assert.throws(() => sessions.claim(b, second), /Agent A/);
+  sessions.release(a);
+  assert.equal(sessions.owner(first), undefined);
+  sessions.claim(b, second);
+  assert.equal(sessions.owner(second), b);
+  assert.throws(() => sessions.claim(a, workspace), /Agent B/);
+  assert.equal(a.project, null);
+});

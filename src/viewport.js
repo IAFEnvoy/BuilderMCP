@@ -69,11 +69,11 @@ function workGrid() {
   return mesh;
 }
 
-function outline(color) {
+function outline(color, opacity = 0.94) {
   const cube = new THREE.BoxGeometry(1, 1, 1);
   const geometry = new THREE.EdgesGeometry(cube);
   cube.dispose();
-  const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.94, depthTest: false, depthWrite: false });
+  const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
   const line = new THREE.LineSegments(geometry, material);
   line.visible = false;
   line.renderOrder = 4;
@@ -150,11 +150,12 @@ export class Viewport {
 
     this.grid = workGrid();
     this.group = new THREE.Group();
+    this.editOutlines = new THREE.Group();
     this.hoverOutline = outline('#ffd28b');
     this.selectionOutline = outline('#64d3cb');
     this.searchMatch = null;
     this.searchHighlightDirty = false;
-    this.world.add(this.grid, this.group, this.hoverOutline, this.selectionOutline);
+    this.world.add(this.grid, this.group, this.editOutlines, this.hoverOutline, this.selectionOutline);
     this.chunks = new Map();
     this.views = new Map();
     this.models = new Map();
@@ -219,7 +220,22 @@ export class Viewport {
     this.unsubscribeBuild = build.onChange(change => this.sceneChanged(change));
     this.pointerStart = null;
     this.hoverOutline.visible = false;
+    this.updateEditOutlines();
     this.rebuild();
+  }
+
+  updateEditOutlines() {
+    for (const line of this.editOutlines.children) {
+      line.geometry.dispose();
+      line.material.dispose();
+    }
+    this.editOutlines.clear();
+    for (const box of this.build.editBoxes) {
+      const guide = outline('#91b8da', 0.42);
+      guide.renderOrder = 3;
+      showBox(guide, box);
+      this.editOutlines.add(guide);
+    }
   }
 
   resize() {
@@ -335,12 +351,14 @@ export class Viewport {
     this.invalidate();
   }
 
-  sceneChanged({ reset, changes, side }) {
+  sceneChanged({ reset, changes, side, layout }) {
     if (this.replaying) return;
     if (reset) {
+      this.updateEditOutlines();
       this.rebuild();
       return;
     }
+    if (layout) this.updateEditOutlines();
     if (changes) {
       this.updateBlocks(changes, side);
       this.searchHighlightDirty = true;
@@ -803,7 +821,7 @@ export class Viewport {
       ? this.camera.position.clone().sub(this.controls.target).normalize()
       : presetDirection(preset);
     this.setProjection(projection);
-    const bounds = this.build.bounds ?? { min: [-3, -1, -3], max: [3, 2, 3], size: [7, 4, 7] };
+    const bounds = this.build.frameBounds ?? { min: [-3, -1, -3], max: [3, 2, 3], size: [7, 4, 7] };
     const target = new THREE.Vector3(...bounds.min.map((n, i) => n + bounds.size[i] / 2));
     const right = Y_UP.clone().cross(eye).normalize();
     const up = eye.clone().cross(right);

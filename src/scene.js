@@ -111,6 +111,7 @@ export class BuildScene {
   future = [];
   revision = 0;
   lastRevision = 0;
+  editBoundsLocks = 0;
 
   constructor(project, clipboard = { selection: null }, blockLimit = DEFAULT_BLOCK_LIMIT) {
     this.#clipboard = clipboard;
@@ -127,16 +128,19 @@ export class BuildScene {
     for (const listener of this.listeners) listener(change);
   }
 
-  load({ version, name, dataVersion, blocks, bedrockEntities, javaEntities }) {
+  load({ version, name, dataVersion, blocks, bedrockEntities, javaEntities, editBounds }) {
     if (version !== 1 || !Array.isArray(blocks)) throw new Error('项目格式不受支持。');
     const metadata = projectMetadata(name, dataVersion);
+    const bounds = editBounds && boxBetween(point(editBounds.min), point(editBounds.max));
     const loaded = new Map();
     for (const input of blocks) {
       const pos = [...point(input?.pos)];
       const state = stateOf(input?.state);
-      if (!isAir(state.name)) loaded.set(cellKey(pos), placedBlock(pos, state, blockEntityOf(state, input.blockEntity), input.rawNbt));
+      if (isAir(state.name)) continue;
+      loaded.set(cellKey(pos), placedBlock(pos, state, blockEntityOf(state, input.blockEntity), input.rawNbt));
     }
     this.blocks = loaded;
+    this.editBounds = bounds;
     this.bedrockEntities = bedrockEntities;
     this.javaEntities = javaEntities;
     Object.assign(this, metadata);
@@ -149,8 +153,20 @@ export class BuildScene {
 
   snapshot() {
     return { version: 1, name: this.name, dataVersion: this.dataVersion, blocks: [...this.blocks.values()],
+      ...(this.editBounds && { editBounds: this.editBounds }),
       ...(this.bedrockEntities && { bedrockEntities: this.bedrockEntities }),
       ...(this.javaEntities?.length && { javaEntities: this.javaEntities }) };
+  }
+
+  get editBoxes() { return this.editBoundsLocks && this.editBounds ? [this.editBounds] : []; }
+  get frameBounds() { return this.editBoxes[0] ?? this.bounds ?? this.editBounds; }
+
+  dataVersionAt() { return this.dataVersion; }
+
+  assertEditBox(min, max = min) {
+    if (this.editBoundsLocks && this.editBounds && (!inBox(min, this.editBounds) || !inBox(max, this.editBounds))) {
+      throw new Error('操作超出导入时的结构边界。');
+    }
   }
 
   get bounds() { return boundsOf(this.blocks.values()); }
@@ -186,7 +202,8 @@ export class BuildScene {
     if (!selection) throw new Error('请先复制选区。');
     const { blocks, size } = selection;
     const target = point(origin, '粘贴原点');
-    point(target.map((n, axis) => n + size[axis] - 1), '粘贴末端');
+    const end = point(target.map((n, axis) => n + size[axis] - 1), '粘贴末端');
+    this.assertEditBox(target, end);
 
     const updates = new Map();
     for (const { pos: offset, state, blockEntity, rawNbt } of blocks) {
@@ -218,9 +235,10 @@ export class BuildScene {
       const before = updates.has(key) ? updates.get(key) : this.blocks.get(key);
       const previous = before?.state.name === state.name ? before : null;
       const editingEntity = Object.hasOwn(input, 'blockEntity');
-      const data = editingEntity ? validateStructuredEntity(state, input.blockEntity, this.dataVersion) : previous;
+      const dataVersion = this.dataVersionAt(pos);
+      const data = editingEntity ? validateStructuredEntity(state, input.blockEntity, dataVersion) : previous;
       const entity = data?.keepLegacy ? previous?.blockEntity : data?.blockEntity;
-      const raw = editingEntity ? updateStructuredNbt(state, previous?.rawNbt, { ...data, blockEntity: entity }, this.dataVersion) : previous?.rawNbt;
+      const raw = editingEntity ? updateStructuredNbt(state, previous?.rawNbt, { ...data, blockEntity: entity }, dataVersion) : previous?.rawNbt;
       updates.set(key, placedBlock(pos, state, entity, raw));
     }
     return this.apply(updates, selection);
@@ -240,12 +258,14 @@ export class BuildScene {
     const { min, max, size } = boxBetween(point(a), point(b));
     const state = stateOf(input);
     if (isAir(state.name)) return this.removeBox(min, max);
-    const data = validateStructuredEntity(state, entity, this.dataVersion);
-    const initialRaw = updateStructuredNbt(state, undefined, data, this.dataVersion);
+    this.assertEditBox(min, max);
+    const dataVersion = this.dataVersionAt(min);
+    const data = validateStructuredEntity(state, entity, dataVersion);
+    const initialRaw = updateStructuredNbt(state, undefined, data, dataVersion);
     const volume = size[0] * size[1] * size[2];
     const interior = size.reduce((n, edge) => n * Math.max(0, edge - 2), 1);
     if (volume > MAX_FILL_VOLUME) throw new Error('填充区域超过 200 万格。');
-    this.#checkBlockCount(volume - (hollow ? interior : 0));
+    this.checkBlockCount(volume - (hollow ? interior : 0));
 
     const updates = new Map();
     if (hollow) {
@@ -262,7 +282,7 @@ export class BuildScene {
           const previous = before?.state.name === state.name ? before : null;
           const blockEntity = entity === undefined || data.keepLegacy ? previous?.blockEntity : data.blockEntity;
           const raw = entity === undefined ? previous?.rawNbt : previous?.rawNbt
-            ? updateStructuredNbt(state, previous.rawNbt, { ...data, blockEntity }, this.dataVersion) : initialRaw;
+            ? updateStructuredNbt(state, previous.rawNbt, { ...data, blockEntity }, dataVersion) : initialRaw;
           updates.set(key, placedBlock(pos, state, blockEntity, raw));
         }
       }
@@ -297,7 +317,8 @@ export class BuildScene {
     const targetSize = size === undefined ? rotatedSize : point(size, '尺寸');
     if (targetSize.some(n => n < 1)) throw new Error('尺寸必须大于 0。');
     const target = origin === undefined ? bounds.min : point(origin, '选区原点');
-    point(target.map((n, i) => n + targetSize[i] - 1), '选区末端');
+    const end = point(target.map((n, i) => n + targetSize[i] - 1), '选区末端');
+    this.assertTransformBox(bounds, target, end);
     const scaleBoundary = (n, axis) => Math.ceil(n * targetSize[axis] / rotatedSize[axis] - 0.5);
     const updates = new Map([...this.selection].map(key => [key, null]));
     const outsideCount = this.blocks.size - selected.length;
@@ -308,7 +329,7 @@ export class BuildScene {
       const min = rotated.map(scaleBoundary);
       const max = rotated.map((n, i) => scaleBoundary(n + 1, i));
       const count = max.reduce((n, end, i) => n * (end - min[i]), 1);
-      this.#checkBlockCount(outsideCount + keys.size + count);
+      this.checkBlockCount(outsideCount + keys.size + count);
       if (!count) continue;
       const nextState = rotateState(state, turns);
       for (let sy = min[1]; sy < max[1]; sy++) {
@@ -327,16 +348,21 @@ export class BuildScene {
     return this.apply(updates, keys);
   }
 
-  #checkBlockCount(count) {
+  assertTransformBox(_source, min, max) {
+    this.assertEditBox(min, max);
+  }
+
+  checkBlockCount(count) {
     if (count > this.blockLimit && count > this.blocks.size) {
       throw new Error(`这次操作会超过场景方块上限（${this.blockLimit.toLocaleString()}）。`);
     }
   }
 
-  apply(updates, selection) {
+  prepareUpdates(updates) {
     const changes = new Map();
     let count = this.blocks.size;
     for (const [key, after] of updates) {
+      if (after) this.assertEditBox(after.pos);
       const before = this.blocks.get(key) ?? null;
       if ((!before && !after) || (before && after && stateKey(before.state) === stateKey(after.state)
         && JSON.stringify(before.blockEntity) === JSON.stringify(after.blockEntity)
@@ -344,7 +370,12 @@ export class BuildScene {
       count += Number(Boolean(after)) - Number(Boolean(before));
       changes.set(key, { before, after });
     }
-    this.#checkBlockCount(count);
+    this.checkBlockCount(count);
+    return { changes, count };
+  }
+
+  apply(updates, selection) {
+    const { changes, count } = this.prepareUpdates(updates);
     if (changes.size) this.commit(changes, selection, undefined, count);
     return changes.size;
   }
@@ -382,10 +413,19 @@ export class BuildScene {
     this.notify({ changes: entry.changes, side });
   }
 
+  checkHistoryStep(entry, side) {
+    this.checkBlockCount(entry[`${side}Count`]);
+    if (this.editBoundsLocks) {
+      for (const change of entry.changes.values()) {
+        if (change[side]) this.assertEditBox(change[side].pos);
+      }
+    }
+  }
+
   undo() {
     const entry = this.history.at(-1);
     if (!entry) return false;
-    this.#checkBlockCount(entry.beforeCount);
+    this.checkHistoryStep(entry, 'before');
     this.history.pop();
     this.future.push(entry);
     this.restore(entry, 'before');
@@ -395,7 +435,7 @@ export class BuildScene {
   redo() {
     const entry = this.future.at(-1);
     if (!entry) return false;
-    this.#checkBlockCount(entry.afterCount);
+    this.checkHistoryStep(entry, 'after');
     this.future.pop();
     this.history.push(entry);
     this.restore(entry, 'after');

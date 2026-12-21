@@ -63,9 +63,54 @@ pub struct Structure {
     data_version: i32,
     blocks: Vec<PlacedBlock>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    edit_bounds: Option<EditBounds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     bedrock_entities: Option<bedrock::WorldEntities>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     java_entities: Vec<java_entities::WorldEntity>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct EditBounds {
+    min: [i32; 3],
+    max: [i32; 3],
+}
+
+impl EditBounds {
+    fn from_size(min: [i32; 3], size: [i32; 3]) -> Result<Option<Self>, String> {
+        if size.iter().any(|&edge| edge <= 0) {
+            return Ok(None);
+        }
+        let mut max = min;
+        for axis in 0..3 {
+            max[axis] = min[axis]
+                .checked_add(size[axis] - 1)
+                .ok_or("结构尺寸超出编辑器范围。")?;
+        }
+        let bounds = Self { min, max };
+        bounds.validate()?;
+        Ok(Some(bounds))
+    }
+
+    fn validate(self) -> Result<(), String> {
+        check_position(self.min)?;
+        check_position(self.max)?;
+        if !self.contains(self.min) {
+            return Err("结构边界无效。".into());
+        }
+        Ok(())
+    }
+
+    fn contains(self, pos: [i32; 3]) -> bool {
+        (0..3).all(|axis| (self.min[axis]..=self.max[axis]).contains(&pos[axis]))
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            min: std::array::from_fn(|axis| self.min[axis].min(other.min[axis])),
+            max: std::array::from_fn(|axis| self.max[axis].max(other.max[axis])),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -451,10 +496,12 @@ pub fn decode_java_template(data: &[u8]) -> Result<JavaTemplate, String> {
     Ok(template)
 }
 
+type LitematicMetadata = (Option<String>, Option<i32>, Option<EditBounds>);
+
 fn decode_litematic(
     data: &[u8],
     blocks: &mut HashMap<[i32; 3], PlacedBlock>,
-) -> Result<(Option<String>, Option<i32>), String> {
+) -> Result<LitematicMetadata, String> {
     let limits = structure_limits(MAX_LITEMATIC_VOLUME, NBT_LIMITS);
     // The crate accepts gzip for this format. Also accept raw NBT from older workflows.
     let compressed;
@@ -471,10 +518,20 @@ fn decode_litematic(
     // NBT compounds are unordered. Resolve overlaps consistently by region name.
     let mut regions: Vec<_> = schematic.get_all_regions().into_iter().collect();
     regions.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    let mut bounds: Option<EditBounds> = None;
     for (_, region) in regions {
+        if let Some(region_bounds) =
+            EditBounds::from_size(region.position.into(), region.size.into())?
+        {
+            bounds = Some(bounds.map_or(region_bounds, |previous| previous.union(region_bounds)));
+        }
         add_region_blocks(region, [0; 3], blocks, schematic.metadata.mc_version)?;
     }
-    Ok((schematic.metadata.name, schematic.metadata.mc_version))
+    Ok((
+        schematic.metadata.name,
+        schematic.metadata.mc_version,
+        bounds,
+    ))
 }
 
 fn structure_limits(max_volume: usize, nbt: NbtReadLimits) -> DecodeLimits {
@@ -538,6 +595,16 @@ fn add_region_blocks(
     Ok(())
 }
 
+fn litematic_edit_bounds(root: &NbtMap) -> Option<EditBounds> {
+    let metadata = root.get(BUILDER_METADATA_TAG)?.as_compound()?;
+    let bounds = EditBounds {
+        min: nbt_position(metadata.get("EditBoundsMin")?)?,
+        max: nbt_position(metadata.get("EditBoundsMax")?)?,
+    };
+    bounds.validate().ok()?;
+    Some(bounds)
+}
+
 pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<Structure, String> {
     if data.len() > MAX_STRUCTURE_BYTES {
         return Err("结构文件超过 128 MiB。".into());
@@ -545,22 +612,27 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
     let mut regions = HashMap::new();
     let mut bedrock_entities = None;
     let mut java_entities = Vec::new();
-    let (label, data_version, mut blocks) = match format {
+    let (label, data_version, mut blocks, edit_bounds) = match format {
         StructureFormat::Nbt => {
             let root = read_java_nbt(data)?;
             java_entities = java_entities::read_template(&root)?;
             let template = decode_java_blocks(&root, false)?;
-            (None, Some(template.data_version), template.blocks)
+            let bounds = EditBounds::from_size([0; 3], template.size)?;
+            (None, Some(template.data_version), template.blocks, bounds)
         }
         StructureFormat::Litematic => {
-            java_entities = java_entities::read_litematic(&read_java_nbt(data)?)?;
-            let (label, version) = decode_litematic(data, &mut regions)?;
-            (label, version, regions.into_values().collect())
+            let root = read_java_nbt(data)?;
+            java_entities = java_entities::read_litematic(&root)?;
+            let (label, version, declared) = decode_litematic(data, &mut regions)?;
+            let bounds = litematic_edit_bounds(&root)
+                .filter(|bounds| regions.keys().all(|&pos| bounds.contains(pos)))
+                .or(declared);
+            (label, version, regions.into_values().collect(), bounds)
         }
         StructureFormat::Mcstructure => {
-            let (label, version, entities) = bedrock::decode(data, &mut regions)?;
+            let (label, version, entities, bounds) = bedrock::decode(data, &mut regions)?;
             bedrock_entities = entities;
-            (label, version, regions.into_values().collect())
+            (label, version, regions.into_values().collect(), bounds)
         }
     };
     blocks.sort_unstable_by_key(|block| [block.pos[1], block.pos[2], block.pos[0]]);
@@ -571,6 +643,7 @@ pub fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<St
             .filter(|&version| version > 0)
             .unwrap_or(DEFAULT_DATA_VERSION),
         blocks,
+        edit_bounds,
         bedrock_entities,
         java_entities,
     })
@@ -758,6 +831,7 @@ fn encode_litematic(
     offset: [i32; 3],
     origin: [i32; 3],
     size: [i32; 3],
+    edit_bounds: Option<EditBounds>,
 ) -> Result<Vec<u8>, String> {
     if size.into_iter().map(i64::from).product::<i64>() > MAX_LITEMATIC_VOLUME as i64 {
         return Err("投影的包围盒超过 1600 万格。".into());
@@ -788,7 +862,13 @@ fn encode_litematic(
     schematic.add_region(region);
     let bytes = to_litematic_with_compression(&schematic, Compression::fast())
         .map_err(|error| error.to_string())?;
-    add_litematic_metadata(&bytes, &builder_metadata(blocks)).map_err(|error| error.to_string())
+    let mut metadata = builder_metadata(blocks);
+    // Nucleation compacts empty borders when writing a Litematica region.
+    if let Some(bounds) = edit_bounds {
+        metadata.insert("EditBoundsMin".into(), nbt_vector(bounds.min));
+        metadata.insert("EditBoundsMax".into(), nbt_vector(bounds.max));
+    }
+    add_litematic_metadata(&bytes, &metadata).map_err(|error| error.to_string())
 }
 
 fn build_region(
@@ -833,6 +913,10 @@ pub fn encode(
     }
 
     let mut blocks = Vec::with_capacity(project.blocks.len());
+    let mut edit_bounds = project.edit_bounds.filter(|_| preserve_origin);
+    if let Some(bounds) = edit_bounds {
+        bounds.validate()?;
+    }
     let edition = if format == StructureFormat::Mcstructure {
         raw_nbt::Edition::Bedrock
     } else {
@@ -842,6 +926,9 @@ pub fn encode(
         check_position(block.pos)?;
         block.state.validate()?;
         if !block.state.is_air() {
+            if edit_bounds.is_some_and(|bounds| !bounds.contains(block.pos)) {
+                edit_bounds = None;
+            }
             if edition == raw_nbt::Edition::Bedrock && block.block_entity.is_some() {
                 return Err(
                     "该结构包含 Java 版方块实体数据，请使用 .nbt 或 .litematic 保存。".into(),
@@ -882,6 +969,17 @@ pub fn encode(
         }
     }
     check_position(min)?;
+    if let Some(bounds) = edit_bounds {
+        if format == StructureFormat::Litematic {
+            if blocks.is_empty() && project.java_entities.is_empty() {
+                min = bounds.min;
+                max = bounds.min;
+            }
+        } else {
+            min = bounds.min;
+            max = bounds.max;
+        }
+    }
     let output_min = match (preserve_origin, format) {
         (false, _) => [0; 3],
         (true, StructureFormat::Nbt) => min.map(|n| n.max(0)),
@@ -909,7 +1007,7 @@ pub fn encode(
         StructureFormat::Litematic => {
             let origin = if preserve_origin { min } else { [0; 3] };
             let size = std::array::from_fn(|axis| max[axis] - min[axis] + 1);
-            encode_litematic(project, &blocks, min, origin, size)
+            encode_litematic(project, &blocks, min, origin, size, edit_bounds)
         }
         StructureFormat::Mcstructure => {
             let origin = if preserve_origin { min } else { [0; 3] };
@@ -928,6 +1026,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn decode(data: &[u8], format: StructureFormat, filename: &str) -> Result<Structure, String> {
+        let mut project = super::decode(data, format, filename)?;
+        project.edit_bounds = None;
+        Ok(project)
+    }
+
     fn project() -> Structure {
         serde_json::from_value(json!({
             "version": 1,
@@ -938,6 +1042,31 @@ mod tests {
                 {"pos": [-2, 5, 8], "state": {"name": "test:floor"}}
             ]
         })).unwrap()
+    }
+
+    #[test]
+    fn edit_bounds_survive_saving_sparse_and_empty_structures() {
+        for (format, min) in [
+            (StructureFormat::Nbt, [0; 3]),
+            (StructureFormat::Litematic, [-13, 3, 9]),
+            (StructureFormat::Mcstructure, [-13, 3, 9]),
+        ] {
+            let bounds = EditBounds::from_size(min, [8, 4, 6]).unwrap().unwrap();
+            let mut fixture: Structure = serde_json::from_value(json!({
+                "version": 1, "name": "Sparse", "dataVersion": 3955,
+                "blocks": [{"pos": [min[0] + 1, min[1] + 1, min[2] + 1],
+                    "state": {"name": "minecraft:stone"}}]
+            }))
+            .unwrap();
+            fixture.edit_bounds = Some(bounds);
+            for count in [1, 0] {
+                fixture.blocks.truncate(count);
+                let data = encode(&fixture, format, true).unwrap();
+                let decoded = super::decode(&data, format, &fixture.name).unwrap();
+                assert_eq!(decoded.edit_bounds, Some(bounds));
+                assert_eq!(decoded.blocks, fixture.blocks);
+            }
+        }
     }
 
     #[test]

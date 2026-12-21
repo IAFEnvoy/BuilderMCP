@@ -17,6 +17,7 @@
             <div class="menu" id="file-menu" role="menu" aria-labelledby="file-menu-button" hidden>
               <button id="project-new" aria-keyshortcuts="Control+N Meta+N"><i data-icon="file-plus"></i><span>新建项目</span><kbd>Ctrl+N</kbd></button>
               <button id="project-open" aria-keyshortcuts="Control+O Meta+O"><i data-icon="folder-open"></i><span>打开文件…</span><kbd>Ctrl+O</kbd></button>
+              <button id="project-workspace"><i data-icon="boxes"></i><span>并排编辑…</span></button>
               <button id="project-save" aria-keyshortcuts="Control+S Meta+S"><i data-icon="save"></i><span>保存</span><kbd>Ctrl+S</kbd></button>
               <hr role="separator" />
               <button id="project-settings"><i data-icon="sliders-horizontal"></i><span>项目设置…</span></button>
@@ -104,7 +105,7 @@
         <div class="pack-progress" data-pack-progress hidden></div>
         <div class="pack-footer">
           <div class="pack-emblem"><i data-icon="package"></i></div>
-          <div class="pack-caption"><strong>资源包</strong><span id="pack-summary">尚未加载资源包</span></div>
+          <div class="pack-caption"><strong id="pack-group-caption">资源包</strong><span id="pack-summary">尚未加载资源包</span></div>
           <button class="button subtle" id="pack-manager"><i data-icon="plus"></i>导入</button>
         </div>
       </aside>
@@ -284,6 +285,18 @@
     <dialog id="pack-dialog" class="dialog">
       <div class="dialog-header"><div><h2>全局资源包</h2><p>拖动把手排序。资源包从下往上加载，上层优先。</p></div><button class="icon-button" data-close aria-label="关闭"><i data-icon="x"></i></button></div>
       <div class="pack-progress" data-pack-progress hidden></div>
+      <div class="pack-groups">
+        <select id="pack-group" aria-label="当前资源分组"></select>
+        <button class="button subtle" data-group="new">新建</button>
+        <button class="button subtle" data-group="copy">复制当前组</button>
+        <button class="button quiet" data-group="rename">重命名</button>
+        <button class="button quiet" data-group="delete" title="仅可删除空分组">删除空组</button>
+      </div>
+      <form class="pack-groups" id="pack-group-form" hidden>
+        <input id="pack-group-name" maxlength="40" placeholder="分组名称，如 1.21.1" aria-label="分组名称" required />
+        <button class="button primary" type="submit">确定</button>
+        <button class="button quiet" id="pack-group-cancel" type="button">取消</button>
+      </form>
       <div id="pack-list" class="pack-list"></div>
       <div class="dialog-error" id="pack-error" role="alert" hidden></div>
       <div class="dialog-actions">
@@ -322,6 +335,18 @@
           <button class="button quiet" type="button" data-close>取消</button>
           <button class="button primary" type="submit">应用</button>
         </div>
+      </form>
+    </dialog>
+
+    <dialog id="workspace-dialog" class="dialog" aria-labelledby="workspace-title">
+      <form id="workspace-form">
+        <div class="dialog-header"><div><h2 id="workspace-title">并排编辑</h2><p>选择要并排摆放的结构文件。</p></div><button class="icon-button" type="button" data-close aria-label="关闭"><i data-icon="x"></i></button></div>
+        <div class="dialog-fields">
+          <div id="workspace-files" class="workspace-files"></div>
+          <p id="workspace-empty" hidden>请先通过「打开文件」导入至少两个结构文件。</p>
+        </div>
+        <p id="workspace-error" class="dialog-error" role="alert" hidden></p>
+        <div class="dialog-actions"><button class="button quiet" type="button" data-close>取消</button><button class="button primary" type="submit" id="workspace-open">打开并排视图</button></div>
       </form>
     </dialog>
 

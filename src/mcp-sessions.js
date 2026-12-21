@@ -26,14 +26,16 @@ export class McpSessions {
   }
 
   owner(project) {
-    return this.all.find(session => session.project === project);
+    return this.all.find(session => session.project === project || session.project?.sources?.includes(project));
   }
 
   checkAvailable(session, project) {
     if (this.get(session.id) !== session) throw new Error('This MCP session has disconnected.');
-    const owner = this.owner(project);
-    if (owner && owner !== session) {
-      throw new Error(`Project is controlled by MCP session ${owner.name} (${owner.id.slice(0, 8)}). Choose another project or wait for its release.`);
+    for (const target of [project, ...(project.sources ?? [])]) {
+      const owner = this.owner(target);
+      if (owner && owner !== session) {
+        throw new Error(`Project is controlled by MCP session ${owner.name} (${owner.id.slice(0, 8)}). Choose another project or wait for its release.`);
+      }
     }
   }
 

@@ -59,6 +59,8 @@ MCP 可用 `test_jigsaw_generation` 运行同一套预览。例如 `{"datapack_p
 
 「文件 → 打开文件」可多选结构，也可以一次将多个文件拖进窗口。`.nbt`、`.litematic` 和桌面版支持的 `.mcstructure` 各自在菜单下方打开为项目标签，`.zip` 和 `.jar` 导入全局资源包。各标签共用方块库、搜索筛选、画笔、剪贴板和视图设置。切换时沿用当前相机方向和投影方式，自动对准当前结构。每个项目各自保留结构、选区和撤销记录，关闭有修改的标签或窗口时会提示保存。
 
+在资源包管理（Ctrl+Shift+P）里可按版本分组。原有资源归入「默认」，可将它重命名为 1.20.1，再新建 1.21.1，或复制当前组后替换客户端 JAR。复制只共享文件引用，移除和排序互不影响。清空后可删除分组。所有项目共用当前组，MCP 导入也进入当前组；重启后恢复上次选择。切换时会重新读取源文件，请保留原路径。
+
 拖动资源包左侧的把手调整顺序。也可选中把手后使用 ↑ 和 ↓。应用从下往上加载，上层的同名资源优先，顺序修改后立即应用并在下次启动时恢复。新导入的包放在最上方。
 
 桌面版可点击资源包右侧的「重新加载」，从原路径刷新方块库和场景中的资源。重载失败时，条目会显示原因，编辑器继续使用上次成功加载的资源（如有）。启动、导入或重载时，方块库和资源包管理窗口会显示加载进度。
@@ -128,7 +130,7 @@ MCP 可用 `test_jigsaw_generation` 运行同一套预览。例如 `{"datapack_p
 
 `new_project` 可传 `"minecraft_version": "1.21.1"` 指定 Java 版导出版本。`get_scene`、`new_project` 和 `open_project` 返回可识别的 `minecraftVersion`。
 
-`open_project` 也可传入 `paths` 批量打开标签，并返回每个打开失败的文件及原因。传入已打开的 `path` 可切换到对应标签，`get_scene` 的 `openProjects` 列出当前标签。调用方可传 `discard_unsaved: true` 明确允许替换有未保存改动的当前项目。向指定的已有路径保存时可传 `overwrite: true` 覆盖文件。`export_structure` 会在 `exports` 生成独立副本，并以建筑包围盒的最小坐标为局部原点。
+`open_project` 也可传入 `paths` 批量打开标签，并返回每个打开失败的文件及原因。增加 `"side_by_side": true` 会将至少两个成功打开的文件放入并排工作区，并把整个工作区接管给当前 MCP Session。之后可传单个 `path` 或多个 `paths` 并设置 `"append": true`，将新文件加到当前 Session 已接管的工作区右侧。`appended` 列出本次新增的源文件，重复路径只计一次，已在工作区里的文件会跳过。`get_scene` 的 `editBounds` 会列出各源文件路径、项目 ID、原始边界和并排视图中的边界。工作区包含至少两个有效文件时会返回 `workspace`。读取失败的文件会记录在 `failed`，若文件无法合入工作区则返回 `workspaceError` 并保留原工作区。用 `save_project {}` 会保存所有修改过的源文件，并返回各文件结果。传入已打开的 `path` 可切换到对应标签，`get_scene` 的 `openProjects` 列出当前标签。调用方可传 `discard_unsaved: true` 明确允许替换有未保存改动的当前项目。向指定的已有路径保存时可传 `overwrite: true` 覆盖文件。`export_structure` 会在 `exports` 生成独立副本，并以建筑包围盒的最小坐标为局部原点。
 
 工具使用 `[x, y, z]` 坐标，+X 朝东、+Y 朝上、+Z 朝南。例如用 `fill_box` 创建石砖地基，然后调用 `capture_screenshot` 查看视口。
 
